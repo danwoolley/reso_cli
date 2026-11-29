@@ -199,6 +199,7 @@ The user can turn on debug mode with `/mls-debug on` or by asking ("turn debug o
 - **Auth errors** (`Access denied`, 401/403): suggest `/mls-use` to check the MLSs (the token may have expired) and `/mls-setup` to replace the credentials.
 - Field names use RESO Data Dictionary CamelCase (e.g., `ListPrice`, `BedroomsTotal`, not `list_price`)
 - **`--filter` and structured flags are mutually exclusive**: When `--filter` is present, all `--eq`/`--ge`/etc. are ignored. Plan your queries accordingly.
+- **Standing filters:** an MLS can have saved filters (shown as `filters` in `./reso_cli mls`) that reso_cli ANDs into every query to it, including `--filter`, `count`, `get` and the comparison commands. So results and counts are already limited, e.g. to one source MLS on a nationwide feed. Don't repeat them in your own filters. If the user asks why a listing is missing, check whether a standing filter excludes it. To change them, use `/mls-use`.
 - JSON output goes to stdout; format it nicely when presenting to the user (table format preferred).
 
 For detailed RESO field names and common query patterns, see [reference.md](reference.md).

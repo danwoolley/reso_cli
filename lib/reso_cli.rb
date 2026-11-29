@@ -20,6 +20,7 @@ require_relative "reso_cli/history"
 require_relative "reso_cli/comps"
 require_relative "reso_cli/comps_page"
 require_relative "reso_cli/mls_report"
+require_relative "reso_cli/mls_filters"
 require_relative "reso_cli/debug"
 
 module ResoCli
@@ -140,6 +141,8 @@ module ResoCli
       when "use"       then cmd_use(args)
       when "add"       then cmd_add(args)
       when "remove"    then cmd_remove(args)
+      when "rename"    then cmd_rename(args)
+      when "filter", "filters" then cmd_filter(args)
       when "test"      then cmd_test(args)
       when "postman"   then cmd_postman(args)
       when "refresh"   then cmd_refresh(args)
@@ -286,6 +289,8 @@ module ResoCli
         use_replication_endpoint: entry.fetch(:use_replication_endpoint, false),
         logger: Logger.new(File::NULL)
       )
+      # Standing filters ANDed into every query to this MLS (see MlsFilters)
+      mls_client.mls_filters = Array(entry[:filters])
       debug_on? ? Debug.attach(mls_client, name: name) : mls_client
     end
 
@@ -394,7 +399,9 @@ module ResoCli
       warn "No MLSs configured yet. Run /mls-setup in Claude Code (or 'reso_cli add') to add one." if entries.empty?
       active = entries.empty? ? nil : active_mls_name_or_nil
       output = entries.map do |name, entry|
-        { name: name, endpoint: entry["endpoint"], auth: auth_type(entry), active: name == active }.merge(expiry_info(entry))
+        info = { name: name, endpoint: entry["endpoint"], auth: auth_type(entry), active: name == active }
+        info[:filters] = entry["filters"] if Array(entry["filters"]).any?
+        info.merge(expiry_info(entry))
       end
       puts JSON.pretty_generate(output)
     end
@@ -422,10 +429,11 @@ module ResoCli
     # Add (or replace) an MLS connection and make it active.
     # Credentials come from flags or from a Postman collection; they're never printed.
     def cmd_add(args)
-      opts = { scope: "", activate: true }
+      opts = { scope: "", activate: true, filters: [], check: true, force: false }
       parser = OptionParser.new do |o|
         o.banner = "Usage: reso_cli add NAME --endpoint URL (--token TOKEN | --token-url URL --client-id ID --client-secret SECRET [--scope SCOPE])\n" \
-                   "       reso_cli add NAME --from-postman FILE [--postman-auth AUTH_NAME] [--endpoint URL]"
+                   "       reso_cli add NAME --from-postman FILE [--postman-auth AUTH_NAME] [--endpoint URL]\n" \
+                   "       Either form takes --filter EXPR (repeatable) to add a standing filter to every query"
         o.on("--endpoint URL", "OData service root, e.g. https://api.example.com/odata") { |v| opts[:endpoint] = v }
         o.on("--token TOKEN", "Static bearer token") { |v| opts[:token] = v }
         o.on("--token-url URL", "OAuth2 token endpoint") { |v| opts[:token_url] = v }
@@ -436,6 +444,9 @@ module ResoCli
         o.on("--postman-auth NAME", "Which auth in the collection to use (see 'reso_cli postman FILE')") { |v| opts[:postman_auth] = v }
         o.on("--replace", "Replace an existing MLS with the same name") { opts[:replace] = true }
         o.on("--no-activate", "Don't make the new MLS active") { opts[:activate] = false }
+        o.on("--filter EXPR", "Standing OData filter for every query, e.g. \"OriginatingSystemName eq 'CRMLS'\" (repeatable)") { |v| opts[:filters] << v }
+        o.on("--no-check", "Save --filter without checking it against the metadata and live feed") { opts[:check] = false }
+        o.on("--force", "Save a --filter even if it matches no listings") { opts[:force] = true }
       end
       rest = parser.parse(args)
       name = rest.join(" ").strip
@@ -478,16 +489,35 @@ module ResoCli
       if existing && !opts[:replace]
         abort "An MLS named '#{existing}' already exists. Use --replace to overwrite it, or choose another name."
       end
+      # Replacing credentials (e.g. an expired token) keeps the MLS's standing filters
+      kept_filters = existing ? Array(data["mls"][existing]["filters"]) : []
       data["mls"].delete(existing) if existing
 
       data["mls"][name] = { "endpoint" => endpoint, "authentication" => authentication }
+      data["mls"][name]["filters"] = kept_filters if kept_filters.any?
       data["active"] = name if opts[:activate] || data["active"].nil?
       save_config(data)
 
-      puts JSON.pretty_generate(
+      # Each new filter is checked (metadata + live feed) and saved only if it passes
+      filter_errors = []
+      opts[:filters].each do |expr|
+        add_mls_filter(name, expr, check: opts[:check], force: opts[:force])
+      rescue FilterError => e
+        filter_errors << { filter: expr, error: e.message }
+      end
+
+      output = {
         added: name, endpoint: endpoint, auth: auth_type(data["mls"][name]),
         active: data["active"] == name, replaced: !existing.nil?, config: config_path
-      )
+      }
+      filters = Array(mls_entries[name]["filters"])
+      output[:filters] = filters if filters.any?
+      if filter_errors.any?
+        output[:filter_errors] = filter_errors
+        output[:note] = "The MLS was saved without these filters. Fix them and add them with 'reso_cli filter add EXPR --mls #{name}'."
+      end
+      puts JSON.pretty_generate(output)
+      exit 1 if filter_errors.any?
     end
 
     def cmd_remove(args)
@@ -503,6 +533,268 @@ module ResoCli
       data.delete("active") if data["active"].nil?
       save_config(data)
       puts JSON.pretty_generate(removed: name, active: data["active"])
+    end
+
+    # Rename an MLS connection. Its endpoint, credentials and active status stay the same.
+    def cmd_rename(args)
+      abort "Usage: reso_cli rename OLD_NAME NEW_NAME (see 'reso_cli mls')" unless args.size == 2
+
+      query, new_name = args.map(&:strip)
+      abort "The new name can't be empty" if new_name.empty?
+
+      name = find_mls_name(query)
+      abort "No MLS named '#{query}'. Available: #{mls_entries(require_any: false).keys.join(', ')}" unless name
+
+      data = config_file
+      clash = data["mls"].keys.find { |n| n != name && n.casecmp?(new_name) }
+      abort "An MLS named '#{clash}' already exists. Choose another name." if clash
+
+      # Rebuild the hash so the renamed MLS keeps its place in the list
+      data["mls"] = data["mls"].to_h { |n, entry| [n == name ? new_name : n, entry] }
+      data["active"] = new_name if data["active"] == name
+      save_config(data)
+      puts JSON.pretty_generate(renamed: name, to: new_name, active: data["active"] == new_name)
+    end
+
+    # -- Standing filters (an MLS's "filters" list, ANDed into every query; see MlsFilters) --
+
+    FILTER_USAGE = <<~USAGE.freeze
+      Usage: reso_cli filter [list]                 Show the active MLS's standing filters
+             reso_cli filter add "EXPR"           Check a filter (metadata + live feed) and save it
+             reso_cli filter remove NUMBER|"EXPR" Remove one (NUMBER as shown by 'filter list', from 1)
+             reso_cli filter clear                Remove them all
+             reso_cli filter test                 Re-check every saved filter against the live feed
+             reso_cli filter values FIELD         Show a field's allowed values and the values in use
+      Options: --mls NAME (default: the active MLS), --no-check and --force (add only), --sample N (values only)
+    USAGE
+
+    def cmd_filter(args)
+      args = args.dup
+      mls = take_option(args, "--mls")
+      sample = take_option(args, "--sample")
+      check = !args.delete("--no-check")
+      force = !args.delete("--force").nil?
+      sub = args.shift || "list"
+      name = mls ? find_mls_name(mls) : active_mls_name
+      abort "No MLS named '#{mls}'. Available: #{mls_entries.keys.join(', ')}" unless name
+
+      case sub
+      when "list"
+        puts JSON.pretty_generate(mls: name, filters: filters_for(name).each_with_index.map { |f, i| { number: i + 1, filter: f } })
+      when "add"
+        expr = args.join(" ").strip
+        abort FILTER_USAGE if expr.empty?
+        puts JSON.pretty_generate(add_mls_filter(name, expr, check: check, force: force))
+      when "remove"
+        target = args.join(" ").strip
+        abort FILTER_USAGE if target.empty?
+        filters = filters_for(name)
+        index = target.match?(/\A\d+\z/) ? target.to_i - 1 : filters.index { |f| same_filter?(f, target) }
+        abort "#{name} has no filter #{target.inspect}. Its filters: #{filters.empty? ? 'none' : filters.join(' | ')}" unless index && index >= 0 && filters[index]
+        removed = filters.delete_at(index)
+        save_filters(name, filters)
+        puts JSON.pretty_generate(mls: name, removed: removed, filters: filters)
+      when "clear"
+        removed = filters_for(name)
+        save_filters(name, [])
+        puts JSON.pretty_generate(mls: name, removed: removed, filters: [])
+      when "test"
+        puts JSON.pretty_generate(test_mls_filters(name))
+      when "values"
+        field = args.join(" ").strip
+        abort "Usage: reso_cli filter values FIELD [--mls NAME] [--sample N]" if field.empty?
+        puts JSON.pretty_generate(field_values(name, field, sample: (sample || 1000).to_i))
+      else
+        abort FILTER_USAGE
+      end
+    rescue FilterError => e
+      abort "Error: #{e.message}"
+    end
+
+    # Remove "--flag VALUE" from args and return VALUE
+    def take_option(args, flag)
+      i = args.index(flag) or return nil
+      _, value = args.slice!(i, 2)
+      abort "Missing value for #{flag}" unless value
+      value
+    end
+
+    def filters_for(name)
+      Array(mls_entries[name]["filters"]).dup
+    end
+
+    def save_filters(name, filters)
+      data = config_file
+      if filters.empty?
+        data["mls"][name].delete("filters")
+      else
+        data["mls"][name]["filters"] = filters
+      end
+      save_config(data)
+    end
+
+    def same_filter?(a, b)
+      a.gsub(/\s+/, " ").strip.casecmp?(b.gsub(/\s+/, " ").strip)
+    end
+
+    # Check a filter against the MLS's Property metadata and live feed, then save it.
+    # Raises FilterError (and saves nothing) when it isn't usable.
+    def add_mls_filter(name, expr, check: true, force: false)
+      existing = filters_for(name)
+      with_mls(name) do
+        resource = resolve_resource("Property")
+        result = MlsFilters.check(resource, expr)
+        raise FilterError, result.errors.join("\n") if result.errors.any?
+
+        fixed = result.expression
+        raise FilterError, "#{name} already has the filter #{fixed}" if existing.any? { |f| same_filter?(f, fixed) }
+
+        report = { mls: name, added: fixed }
+        report[:changed_from] = expr.strip if fixed != expr.strip
+        report[:notes] = result.notes if result.notes.any?
+        if check
+          report[:listings] = live_filter_counts(resource, existing, fixed, force: force)
+        else
+          report[:checked] = false
+        end
+        report[:applies_to] = client.resources.select { |_, r| MlsFilters.applies_to?(r, fixed) }.keys
+
+        save_filters(name, existing + [fixed])
+        report[:filters] = existing + [fixed]
+        report
+      end
+    end
+
+    # Property listing counts without filters, with the current ones, and with the new one added
+    def live_filter_counts(resource, existing, expr, force: false)
+      counts = { all: live_count(resource, []) }
+      counts[:with_current_filters] = live_count(resource, existing) if existing.any?
+      counts[:with_new_filter] = live_count(resource, existing + [expr])
+      if counts[:with_new_filter].zero?
+        message = "#{expr} matches no listings#{existing.any? ? ' together with the current filters' : ''}."
+        hint = value_hint(resource, expr)
+        message += "\n#{hint}" if hint
+        message += "\nAdd --force to save it anyway." unless force
+        raise FilterError, message unless force
+
+        counts[:warning] = message
+      end
+      counts
+    end
+
+    # How many records match these filters (nil = some, but the MLS doesn't report counts).
+    # Raises FilterError with the MLS's own explanation when it rejects the filter.
+    def live_count(resource, filters)
+      saved = client.mls_filters
+      client.mls_filters = filters
+      total = with_retries { resource.query.count }
+      return total if total.positive?
+
+      with_retries { resource.query.limit(1).results }.any? ? nil : 0
+    rescue ResoTransport::RequestError => e
+      raise FilterError, "The MLS rejected the filter: #{server_error_text(e)}\n" \
+                         "Filters sent: #{filters.join(' and ')}\n" \
+                         "Check the field names and values with 'reso_cli filter values FIELD'."
+    ensure
+      client.mls_filters = saved
+    end
+
+    # The error the server gave, from its response body when it has one
+    def server_error_text(error)
+      response = error.response.is_a?(Hash) ? error.response : {}
+      body = response[:body].to_s
+      detail = begin
+        parsed = JSON.parse(body)
+        raise JSON::ParserError unless parsed.is_a?(Hash)
+        # OData errors ({"error": {"message"}}) or RFC 9457 problem details ({"title", "detail"})
+        [parsed.dig("error", "message") || parsed["message"] || (parsed["error"] if parsed["error"].is_a?(String)),
+         parsed["title"], parsed["detail"]].compact.uniq.join(" ")
+      rescue JSON::ParserError
+        body[0, 300]
+      end
+      [("HTTP #{response[:status]}" if response[:status]), detail.to_s.strip].compact.reject(&:empty?).join(": ")
+    end
+
+    # For "Field eq 'x'" that matched nothing: the values the field actually has
+    def value_hint(resource, expr)
+      field = expr[/\A\s*\(?\s*([A-Za-z_]\w*)\s+(?:eq|ne|has)\s/, 1] or return nil
+      return nil unless resource.property(field)
+
+      values = sampled_values(resource, field, 500)
+      return nil if values.empty?
+
+      "Values of #{field} in a sample of listings: #{values.first(15).map { |v, n| "'#{v}' (#{n})" }.join(', ')}"
+    rescue ResoTransport::RequestError, FilterError
+      nil
+    end
+
+    # Tally a field's values over up to `sample` records, ignoring the standing filters
+    def sampled_values(resource, field, sample)
+      saved = client.mls_filters
+      client.mls_filters = []
+      query = resource.query.select(field).limit([sample, 200].min)
+      records = fetch_results(query, all: true, max: sample)[:records]
+      records.flat_map { |r| Array(r[field] || r[field.to_sym]) }.compact.map(&:to_s).tally.sort_by { |v, n| [-n, v] }
+    ensure
+      client.mls_filters = saved
+    end
+
+    def field_values(name, field, sample:)
+      with_mls(name) do
+        resource = resolve_resource("Property")
+        property = resource.property(field) || resource.properties.find { |p| p.name.casecmp?(field) }
+        unless property
+          hint = DidYouMean::SpellChecker.new(dictionary: resource.properties.map(&:name)).correct(field).first(3)
+          abort "Property has no field named #{field}." + (hint.any? ? " Did you mean #{hint.join(', ')}?" : "")
+        end
+
+        out = { mls: name, field: property.name, type: property.data_type }
+        members = property.enum&.members || []
+        out[:allowed_values] = members.map { |m| m.annotation || m.name } if members.any?
+        values = sampled_values(resource, property.name, sample)
+        out[:sampled_listings] = values.sum { |_, n| n } if values.any?
+        out[:values_in_sample] = values.first(50).to_h
+        out[:note] = "Counts come from a sample of up to #{sample} listings (raise it with --sample N), " \
+                     "not the whole feed; a value missing here may still exist."
+        out
+      end
+    end
+
+    # Re-run every saved filter against the live feed, one at a time and all together
+    def test_mls_filters(name)
+      filters = filters_for(name)
+      return { mls: name, filters: [], note: "#{name} has no standing filters." } if filters.empty?
+
+      with_mls(name) do
+        resource = resolve_resource("Property")
+        results = filters.map do |f|
+          errors = MlsFilters.check(resource, f).errors
+          next({ filter: f, ok: false, error: errors.join(" ") }) if errors.any?
+
+          n = live_count(resource, [f])
+          { filter: f, ok: n != 0, listings: n }
+        rescue FilterError => e
+          { filter: f, ok: false, error: e.message }
+        end
+        combined = begin
+          live_count(resource, filters)
+        rescue FilterError => e
+          e.message
+        end
+        all = begin
+          live_count(resource, [])
+        rescue FilterError
+          nil
+        end
+        ok = results.all? { |r| r[:ok] } && combined != 0 && !combined.is_a?(String)
+        { mls: name, ok: ok, all_listings: all, with_all_filters: combined, filters: results }
+      end.tap { |report| exit_after_print(report) unless report[:ok] }
+    end
+
+    # Print a failing report and exit non-zero
+    def exit_after_print(report)
+      puts JSON.pretty_generate(report)
+      exit 1
     end
 
     # Check that the active MLS accepts our credentials (always makes a live, authenticated request)
@@ -1412,6 +1704,18 @@ module ResoCli
 
       resource = resolve_resource(resource_name)
 
+      # A direct lookup by key can't carry a $filter, so with standing filters, search by key instead
+      if MlsFilters.applicable(resource).any? && (pk = resource.entity_type.primary_key)
+        pk_type = resource.property(pk)&.data_type
+        literal = pk_type.nil? || pk_type == "Edm.String" ? "'#{key.gsub("'", "''")}'" : key
+        query = resource.query.set_query_params("$filter" => "#{pk} eq #{literal}").limit(1)
+        query = query.select(*select_fields.split(",")) if select_fields
+        parsed = with_retries { query.handle_response(query.response) }["value"]&.first
+        abort "No #{resource_name} with #{pk} #{key} matches this MLS's standing filters (see 'reso_cli filter list')." unless parsed
+        print_get_result(resource, parsed, output_file, include_protected)
+        return
+      end
+
       url = "#{resource.url}('#{key}')"
       url += "?$select=#{select_fields}" if select_fields
 
@@ -1426,6 +1730,10 @@ module ResoCli
       end
 
       parsed = JSON.parse(response.body)
+      print_get_result(resource, parsed, output_file, include_protected)
+    end
+
+    def print_get_result(resource, parsed, output_file, include_protected)
       resource.entity_type.parse(parsed)
 
       if output_file
@@ -1468,6 +1776,11 @@ module ResoCli
           use NAME                      Switch the active MLS
           add NAME [options]            Add an MLS connection (run 'reso_cli add --help')
           remove NAME                   Remove an MLS connection
+          rename OLD NEW                Rename an MLS connection (endpoint and credentials unchanged)
+          filter [list|add|remove|clear|test|values] [--mls NAME]
+                                        Standing OData filters ANDed into every query to an MLS, e.g.
+                                        filter add "OriginatingSystemName eq 'CRMLS'" (checked against the
+                                        metadata and live feed before it's saved; run 'reso_cli filter' for more)
           test [--all]                  Check that the active MLS (or every MLS) accepts your credentials
           refresh [--all]               Re-download the active MLS's metadata (--all: clear every cache)
           photos LISTING_ID             Open a photo slideshow for a listing (MLS number or ListingKey)

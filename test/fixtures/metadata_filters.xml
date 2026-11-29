@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:DataServices>
+    <Schema Namespace="Example.Enums" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EnumType Name="StandardStatus">
+        <Member Name="Active"/>
+        <Member Name="ActiveUnderContract">
+          <Annotation Term="RESO.OData.Metadata.StandardName" String="Active Under Contract"/>
+        </Member>
+        <Member Name="Closed"/>
+      </EnumType>
+    </Schema>
+    <Schema Namespace="Example.Models" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Property">
+        <Key><PropertyRef Name="ListingKey"/></Key>
+        <Property Name="ListingKey" Type="Edm.String"/>
+        <Property Name="City" Type="Edm.String"/>
+        <Property Name="OriginatingSystemName" Type="Edm.String"/>
+        <Property Name="StandardStatus" Type="Example.Enums.StandardStatus"/>
+        <Property Name="ListPrice" Type="Edm.Decimal"/>
+      </EntityType>
+      <EntityType Name="Office">
+        <Key><PropertyRef Name="OfficeKey"/></Key>
+        <Property Name="OfficeKey" Type="Edm.String"/>
+        <Property Name="OriginatingSystemName" Type="Edm.String"/>
+      </EntityType>
+      <EntityType Name="Lookup">
+        <Key><PropertyRef Name="LookupKey"/></Key>
+        <Property Name="LookupKey" Type="Edm.String"/>
+      </EntityType>
+      <EntityContainer Name="Default">
+        <EntitySet Name="Property" EntityType="Example.Models.Property"/>
+        <EntitySet Name="Office" EntityType="Example.Models.Office"/>
+        <EntitySet Name="Lookup" EntityType="Example.Models.Lookup"/>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>
