@@ -1,7 +1,7 @@
 ---
 name: mls-setup
 description: Add a new MLS RESO Web API connection (name, endpoint, credentials) to reso_cli, from connection details the user pastes (or a Postman collection), and handle first-time setup. Use when the user wants to add, connect or set up an MLS ("add another MLS", "connect to Bright MLS", "here are my MLS API credentials"), or replace an existing MLS's credentials, e.g. an expired token.
-allowed-tools: Bash(./reso_cli help), Bash(./reso_cli setup), Bash(./reso_cli mls), Bash(./reso_cli add *), Bash(./reso_cli postman *), Bash(./reso_cli test), Bash(./reso_cli use *), Bash(./reso_cli remove *)
+allowed-tools: Bash(./reso_cli help), Bash(./reso_cli setup), Bash(./reso_cli mls), Bash(./reso_cli add *), Bash(./reso_cli postman *), Bash(./reso_cli test), Bash(./reso_cli use *), Bash(./reso_cli remove *), Bash(./reso_cli filter *)
 ---
 
 # MLS Setup Skill
@@ -79,9 +79,25 @@ If the name already exists (`./reso_cli add` reports it), ask whether to **repla
 
 Run `./reso_cli test`. It makes a real, authenticated request to the new (now active) MLS.
 
-- **Success**: tell the user that `<NAME>` is set up and active, and how many resources it has (e.g. Property, Member, Office). Mention that they can now ask questions like "show me active listings in <city>", and switch MLSs any time with `/mls-use`.
+- **Success**: tell the user that `<NAME>` is set up and active, and how many resources it has (e.g. Property, Member, Office). Then go to Step 5.
 - **Failure**: explain the error in plain words and suggest a fix:
   - `Access denied: invalid_client` / `invalid_scope` / `unauthorized`, or HTTP 401/403: a credential or scope problem. Double-check the values with the user, or ask the MLS which scope to use. To fix it, re-run the `add` command with `--replace`.
   - `Could not connect`: the URL may be wrong, or the network may be blocking it. Some MLSs only allow approved IP addresses.
   - `Received 404`: the endpoint URL is probably missing or has an extra path segment.
 - If the user gives up on this MLS, offer to remove it with `./reso_cli remove "<NAME>"`.
+
+## Step 5: Optional standing filters
+
+Some feeds carry more than the user wants, most often a **nationwide or multi-MLS feed** (e.g. CDL, or a Bridge or Trestle dataset covering several MLSs). reso_cli can add **standing filters** that go into every query to this MLS, e.g. `OriginatingSystemName eq 'CRMLS'` to see only one MLS's listings.
+
+Ask once: "Should every search on <NAME> be limited in some way, for example to listings from just one MLS? (Most people say no.)" If they say no, finish: mention that they can now ask questions like "show me active listings in <city>", and switch MLSs any time with `/mls-use`.
+
+If yes, turn their answer into an OData expression (don't ask them to write it), and if you're unsure of the exact value run `./reso_cli filter values <FIELD>` to see the values in use. Then:
+
+```bash
+./reso_cli filter add "<EXPR>" --mls "<NAME>"
+```
+
+It checks the filter against the metadata and the live feed before saving it, and reports the listing counts with and without it. Follow **Standing filters** in the `/mls-use` skill for explaining the result or a failure. The same command adds filters to an MLS later; `add` also takes `--filter "<EXPR>"` (repeatable), but adding them after the connection test gives clearer errors.
+
+When **replacing** an MLS's credentials (`--replace`), its standing filters are kept, so don't add them again.
