@@ -6,7 +6,7 @@ These are step-by-step instructions for **Claude Code**. They set up reso_cli on
 Clone https://github.com/danwoolley/reso_cli into ~/reso_cli and follow the steps in its SETUP_WITH_CLAUDE.md.
 ```
 
-A person can follow them too. The [README](README.md#setup) has the same setup in more detail.
+A person can follow them too. The [README](README.md#manual-setup) has the same setup in more detail.
 
 ---
 

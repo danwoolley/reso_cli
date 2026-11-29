@@ -66,7 +66,7 @@ Claude Code asks your permission before it runs commands, unless you've turned t
   - Version managers (rbenv, rvm, asdf) work too, with any Ruby 3.1 or newer.
 
 
-## Setup
+## Manual setup
 
 ### 1. Get the code
 
