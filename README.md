@@ -150,9 +150,8 @@ You can do everything from the shell:
 
 Every RESO server publishes a metadata document describing its resources (Property, Member, Office, …), fields and data types. `reso_cli` downloads it the first time you use an MLS and caches it, so later commands start quickly. Some servers' metadata is several megabytes, so that first command can take a few seconds.
 
-- **Location:** `~/.cache/mls/`, one file per endpoint, named `metadata-<id>.xml`. The `<id>` is the first 12 characters of a SHA-256 hash of the endpoint URL, so switching MLSs never reuses another server's metadata.
+- **Location:** `~/.cache/mls/`, one file per connection, named `metadata-<id>.xml`. The `<id>` is the first 12 characters of a SHA-256 hash of the endpoint URL and the sign-in identity (the OAuth token URL, client ID and scope, or the bearer token; never the client secret). So two MLSs on the same server with different credentials, such as a VOW feed and a back-office feed, each keep the metadata their own credentials see, while connections with identical settings share one file. Removing a connection, or replacing its credentials, deletes its file once nothing else uses it.
 - **No credentials:** the files hold only the server's schema description, so they're safe to delete at any time.
-- **Shared by identical endpoints:** two MLS entries with the exact same endpoint URL (for example, two sets of credentials for one server) share a cache file. The URL text must match exactly, so `.../odata` and `.../OData` get separate files.
 - **Never expires on its own:** if an MLS adds or changes fields or resources, ask Claude to "refresh the MLS metadata", or run:
 
   ```bash
@@ -174,7 +173,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli mls` -- list configured MLSs (credentials are never printed)
   - `reso_cli use NAME` -- switch the active MLS
   - `reso_cli add NAME [options]` -- add an MLS connection (`reso_cli add --help` for options)
-  - `reso_cli remove NAME` -- remove an MLS connection
+  - `reso_cli remove NAME` -- remove an MLS connection, with its standing filters, cached metadata (unless another connection uses the same file) and cached comps pages
   - `reso_cli rename OLD NEW` -- rename an MLS connection (endpoint and credentials unchanged)
   - `reso_cli filter [list|add|remove|clear|test|values] [--mls NAME]` -- manage an MLS's standing filters, ANDed into every query to it (see [Standing filters](#standing-filters))
   - `reso_cli test [--all]` -- make a live, authenticated request to the active MLS (or every MLS, one result each)
