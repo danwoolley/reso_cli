@@ -81,7 +81,7 @@ cd reso_cli
 ./reso_cli doctor
 ```
 
-This checks Ruby, Bundler, reso_cli's Ruby gems, your MLS config and its file permissions, the cache folder and Google Chrome, then tests each MLS connection. Anything missing is marked ✗, with the command that fixes it. Add `--offline` to skip the connection tests. Run it any time something stops working, or after updating with `git pull`.
+This checks Ruby, Bundler, reso_cli's Ruby gems, your MLS config and its file permissions, the cache folder and Google Chrome, then tests each MLS connection. Anything missing is marked ✗, with the command that fixes it. Add `--offline` to skip the connection tests. Run it any time something stops working.
 
 ### 3. Add an MLS
 
@@ -141,9 +141,17 @@ A few things to know:
 - **Bearer tokens often expire** (sometimes daily). When a token contains its expiry date, as most do, `/mls-use list` (or `./reso_cli mls`) shows when it expires. To replace an expired token, run `/mls-setup` again with a fresh one and choose to replace the existing entry. OAuth2 client credentials renew automatically.
 - **Check all your MLSs at once** by asking Claude "are all my MLSs working?" (or running `./reso_cli test --all`). You get one line per MLS, showing whether it works and, if not, why: credentials rejected, token expired, or can't connect.
 
-### Upgrading from an older version
+### Updating to the latest version
 
-Older versions kept credentials in `config/mls.yml` inside the repo. The first time you run any `reso_cli` command, that file is copied to `~/.config/reso_cli/mls.yml` automatically. After that, you can delete `config/mls.yml`.
+In Claude Code, type `/mls-update`, or ask "update my MLS app". Claude downloads the latest version, installs anything new it needs, checks your setup, and tells you in plain words what's new, based on what changed in this README.
+
+From the shell:
+
+```bash
+./reso_cli update
+```
+
+This runs `git pull`, lists the changes, installs any new Ruby gems, and runs `./reso_cli doctor --offline`. If you've edited any of reso_cli's files, it stops without changing anything and tells you which ones. Your MLS connections are stored outside the repo, so updating never touches them.
 
 ### Without Claude
 
@@ -152,6 +160,7 @@ You can do everything from the shell:
 ```bash
 ./reso_cli setup          # first time only: installs reso_cli's Ruby gems
 ./reso_cli doctor         # check that everything is in place, and how to fix what isn't
+./reso_cli update         # update to the latest version
 
 # Bearer token
 ./reso_cli add "My MLS" --endpoint https://api.my-mls.com/odata --token YOUR_TOKEN
@@ -214,6 +223,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli debug [on|off]` -- show or switch debug mode, which prints a Markdown report on stderr after each command with every request's URL, status, round trip, records returned and size (`RESO_CLI_DEBUG=1` or `0` overrides it for one command)
   - `reso_cli postman FILE` -- show the auth setups in a Postman collection (secrets are never printed)
   - `reso_cli setup` -- install reso_cli's Ruby gems (first-time setup)
+  - `reso_cli update` -- update to the latest version: `git pull`, list the changes, install any new gems, then run `doctor --offline` (stops without changing anything if reso_cli's files were edited)
   - `reso_cli doctor` -- check Ruby, gems, MLS config, cache folder and Chrome, and test each MLS connection, with how to fix anything missing (`--offline` skips the connection tests)
 
 File paths can be relative to the folder you run `reso_cli` from, e.g. `./reso_cli postman MyMLS.json`.
@@ -231,6 +241,8 @@ In folder .claude/skills:
     - SKILL.md -- list your MLSs (with token expiry), check that they all work, switch the active one, or remove one
   - /mls-debug
     - SKILL.md -- turn debug mode on or off (`/mls-debug on`, or "turn debug on")
+  - /mls-update
+    - SKILL.md -- update reso_cli to the latest version and summarize what's new from the README changes ("update my MLS app")
 
 
 ## Running tests
@@ -247,6 +259,7 @@ The tests run offline in a few seconds. They use a throwaway config file and fak
 - saving results to JSON and CSV, and fetching every page with `--all`
 - health checks, token expiry, metadata refresh, and retrying throttled requests
 - `doctor`: each setup check and the advice it gives, without printing credentials
+- `update`: pulling new changes, listing them, noting README changes, and stopping when files were edited
 - photo slideshow pages: photo order, skipping videos and documents, and escaping listing text
 - listing details pages: field grouping, labels, value formatting, hidden addresses, and escaping
 - price and status history: grouping change records into events, and the fallback built from the listing record
