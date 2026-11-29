@@ -186,6 +186,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli compare-report --mls A --mls B (filters | --ids … | --ids-file FILE)` -- compare many listings and write a Markdown report (`--output`, `--max`, `--save-data`)
   - `reso_cli mls-report --mls A --mls B (filters)` -- run the same query on both, time each round trip, and write an HTML report with the query URLs, which was faster, and a diff per listing (`--top`, `--orderby`, `--prompt`, `--output`, `--no-open`)
   - `reso_cli copy-report [FILE | latest]` -- copy a report's PDF to your Drive folder (`--to FOLDER`, `--with-html`); `reso_cli settings drive-folder PATH` sets the folder
+  - `reso_cli debug [on|off]` -- show or switch debug mode, which prints a Markdown report on stderr after each command with every request's URL, status, round trip, records returned and size (`RESO_CLI_DEBUG=1` or `0` overrides it for one command)
   - `reso_cli postman FILE` -- show the auth setups in a Postman collection (secrets are never printed)
   - `reso_cli setup` -- install reso_cli's Ruby gems (first-time setup)
 
@@ -202,6 +203,8 @@ In folder .claude/skills:
     - SKILL.md -- friendly setup interview; adds a new named MLS from pasted details or a Postman collection, then tests it
   - /mls-use
     - SKILL.md -- list your MLSs (with token expiry), check that they all work, switch the active one, or remove one
+  - /mls-debug
+    - SKILL.md -- turn debug mode on or off (`/mls-debug on`, or "turn debug on")
 
 
 ## Running tests
@@ -404,6 +407,26 @@ From the shell, add `--output FILE` to `search` or `get` (and `--all` for every 
 ./reso_cli search Property --eq City=Irvine --top 100 --output irvine.json
 ./reso_cli get Property 412212140 --output listing.json
 ```
+
+### Debug mode
+
+Type `/mls-debug on`, or ask Claude to "turn debug on", to see exactly what is sent to the MLS. After each answer Claude then shows a report for every command it ran:
+
+---
+
+**🔧 Debug · MLS-A** · 2 requests · 610 ms on the network · 635 ms total · output 15 B ≈ 4 tokens (estimate)
+
+| # | Request | Status | Time | Records | Size |
+|---|---|---|---|---|---|
+| 1 | Sign-in | ✅ 200 | 284 ms |  | 946 B |
+| 2 | Count | ✅ 200 | 326 ms | 1 of 1,025 · 168 fields · more pages | 9.2 KB |
+
+1. POST `https://auth.example.com/oauth2/token`
+2. GET `https://api.example.com/odata/Property?$count=true&$filter=City eq 'Irvine' and StandardStatus eq 'Active'&$top=1`
+
+---
+
+Each request shows what it was (sign-in, metadata, query, count, photos, next page), its HTTP status (✅ success, ⚠️ busy and retried, ❌ error), the round trip in milliseconds, the records returned and the total matching when the server reports it, fields per record, whether more pages are available, and the response size. Below the table is each URL sent, with its percent-encoding undone so the filters are readable. Rate-limit headers, when the MLS sends them, appear under their URL. The summary line estimates how many tokens the command's printed output adds to Claude's context, at about 3.5 characters per token. Response bodies are never shown, and credentials in URLs are replaced with REDACTED. Debug mode is off by default and stays on until you turn it off with `/mls-debug off`.
 
 ### Keeping listing content out of the AI conversation
 
