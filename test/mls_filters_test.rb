@@ -118,8 +118,11 @@ class MlsFilterCliTest < Minitest::Test
     super
     cache = File.join(@tmpdir, "cache")
     FileUtils.mkdir_p(cache)
-    key = Digest::SHA256.hexdigest(ENDPOINT)[0, 12]
-    FileUtils.cp(File.join(FIXTURES, "metadata_filters.xml"), File.join(cache, "metadata-#{key}.xml"))
+    # Metadata is cached per connection, so pre-cache it for each token these tests use
+    %w[secret-token-xyz t].each do |token|
+      key = ResoCli.metadata_cache_key(ENDPOINT, { "access_token" => token, "token_type" => "Bearer" })
+      FileUtils.cp(File.join(FIXTURES, "metadata_filters.xml"), File.join(cache, "metadata-#{key}.xml"))
+    end
     add_bearer("Nationwide", endpoint: ENDPOINT)
   end
 

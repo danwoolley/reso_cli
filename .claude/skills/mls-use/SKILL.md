@@ -42,9 +42,9 @@ MLS-specific quirks in the `/mls` skill (e.g., the CRMLS notes) apply based on t
 ## Remove an MLS
 
 1. **Match the name** the same way as for switching. If it's unclear which MLS they mean, ask.
-2. **Confirm first.** Removing deletes that MLS's saved credentials, and getting them back means entering them again with `/mls-setup`. Ask, e.g. with AskUserQuestion: "Remove <NAME> (<endpoint>)? Its saved credentials will be deleted." Only continue if they confirm.
-3. **Remove:** `./reso_cli remove "<NAME>"`. The output shows the new active MLS, if any.
-4. **Report:** say which MLS was removed. If it was the active one, say which MLS is active now, or that none are left and they can add one with `/mls-setup`.
+2. **Confirm first.** Removing deletes that MLS's saved credentials and standing filters, its cached metadata (unless another MLS with the same credentials uses it) and its cached comps pages. Getting it back means entering the credentials again with `/mls-setup`. Ask, e.g. with AskUserQuestion: "Remove <NAME> (<endpoint>)? Its saved credentials will be deleted." Only continue if they confirm.
+3. **Remove:** `./reso_cli remove "<NAME>"`. The output shows the new active MLS, if any, and under `cleaned_up` how many cached metadata files and comps pages were deleted. Metadata files no MLS uses any more, including any left by older versions of reso_cli, are deleted too.
+4. **Report:** say which MLS was removed and what was cleaned up. If it was the active one, say which MLS is active now, or that none are left and they can add one with `/mls-setup`. Mention that details and photo pages, and MLS comparison reports, are kept, because they aren't named after one MLS (or are reports the user may still need).
 
 ## Standing filters
 

@@ -65,6 +65,20 @@ module ResoCli
 
   # Resolve a path the user typed relative to the folder they ran reso_cli from
   # (the ./reso_cli wrapper changes into the repo folder before running).
+  # The metadata cache file's id for a connection: a hash of its endpoint and the parts of its
+  # credentials that identify who signs in (the OAuth token URL, client ID, scope and username,
+  # or the bearer token). Never the client secret or password, which can change without
+  # changing what the server shows. The id is a one-way hash, so it reveals nothing.
+  def self.metadata_cache_key(endpoint, authentication)
+    auth = (authentication || {}).to_h { |k, v| [k.to_s, v] }
+    identity = if auth.key?("access_token")
+                 ["bearer", auth["access_token"]]
+               else
+                 ["oauth2", auth["endpoint"], auth["client_id"], auth["scope"], auth["username"]]
+               end
+    Digest::SHA256.hexdigest([endpoint, *identity].map(&:to_s).join("\n"))[0, 12]
+  end
+
   def self.user_path(path)
     File.expand_path(path, ENV["RESO_CLI_PWD"].to_s.empty? ? Dir.pwd : ENV["RESO_CLI_PWD"])
   end
@@ -268,11 +282,11 @@ module ResoCli
       end
     end
 
-    # One metadata cache file per endpoint, so switching MLS configs
-    # never reuses another server's metadata.
-    def metadata_cache_path(endpoint = config[:endpoint])
-      key = Digest::SHA256.hexdigest(endpoint.to_s)[0, 12]
-      File.join(CACHE_DIR, "metadata-#{key}.xml")
+    # One metadata cache file per connection (endpoint plus credentials), so two MLSs on the
+    # same server with different credentials, e.g. a VOW and a back-office feed, each keep
+    # the metadata their own credentials see. Connections with identical settings share it.
+    def metadata_cache_path(entry = config)
+      File.join(CACHE_DIR, "metadata-#{ResoCli.metadata_cache_key(entry[:endpoint], entry[:authentication])}.xml")
     end
 
     def client
@@ -285,7 +299,7 @@ module ResoCli
       mls_client = ResoTransport::Client.new(
         endpoint: entry[:endpoint],
         authentication: entry[:authentication],
-        md_file: metadata_cache_path(entry[:endpoint]),
+        md_file: metadata_cache_path(entry),
         use_replication_endpoint: entry.fetch(:use_replication_endpoint, false),
         logger: Logger.new(File::NULL)
       )
@@ -491,12 +505,14 @@ module ResoCli
       end
       # Replacing credentials (e.g. an expired token) keeps the MLS's standing filters
       kept_filters = existing ? Array(data["mls"][existing]["filters"]) : []
+      replaced_entry = existing
       data["mls"].delete(existing) if existing
 
       data["mls"][name] = { "endpoint" => endpoint, "authentication" => authentication }
       data["mls"][name]["filters"] = kept_filters if kept_filters.any?
       data["active"] = name if opts[:activate] || data["active"].nil?
       save_config(data)
+      delete_unused_metadata(data) if replaced_entry
 
       # Each new filter is checked (metadata + live feed) and saved only if it passes
       filter_errors = []
@@ -528,11 +544,45 @@ module ResoCli
       abort "No MLS named '#{query}'. Available: #{mls_entries(require_any: false).keys.join(', ')}" unless name
 
       data = config_file
-      data["mls"].delete(name)
+      removed = data["mls"].delete(name)
       data["active"] = data["mls"].keys.first if data["active"] == name
       data.delete("active") if data["active"].nil?
       save_config(data)
-      puts JSON.pretty_generate(removed: name, active: data["active"])
+      cleaned = {
+        metadata_files: delete_unused_metadata(data),
+        comps_pages: delete_comps_pages(name, data["mls"].keys)
+      }
+      puts JSON.pretty_generate(removed: name, active: data["active"], cleaned_up: cleaned,
+                                note: "Details and photo pages are named by listing number, not MLS, so they're kept; " \
+                                      "so are MLS comparison reports. Clear them by deleting #{CACHE_DIR}.")
+    end
+
+    # Delete every cached metadata file that no configured connection uses: a removed or
+    # replaced connection's, and files left from older versions that cached per server address.
+    # Returns how many were deleted.
+    def delete_unused_metadata(data)
+      in_use = data["mls"].values.map { |e| metadata_cache_path(symbolize(e)) }
+      unused = Dir.glob(File.join(CACHE_DIR, "metadata-*.xml")) - in_use
+      unused.each { |f| File.delete(f) }
+      unused.size
+    rescue StandardError
+      0
+    end
+
+    # Delete the comps pages built on a removed MLS (comps-<MLS>-<listing>.html). A file counts
+    # as the removed MLS's only if no remaining MLS has a longer name that also matches, so
+    # removing "cdl" never touches "cdl-vail-bo"'s pages. Returns how many were deleted.
+    def delete_comps_pages(name, remaining)
+      safe = ->(str) { str.to_s.gsub(/[^\w.-]/, "_") }
+      prefixes = ([name] + remaining).map { |n| ["comps-#{safe.(n)}-", n] }.sort_by { |p, _| -p.size }
+      files = Dir.glob(File.join(CACHE_DIR, "comps", "comps-*.html")).select do |f|
+        _, owner = prefixes.find { |p, _| File.basename(f).start_with?(p) }
+        owner == name
+      end
+      files.each { |f| File.delete(f) }
+      files.size
+    rescue StandardError
+      0
     end
 
     # Rename an MLS connection. Its endpoint, credentials and active status stay the same.
