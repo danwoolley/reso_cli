@@ -128,6 +128,18 @@ Claude turns that into `OriginatingSystemName eq 'CRMLS'` and runs `reso_cli fil
 
 You don't need the slash commands: plain requests like "switch to CRMLS", "which MLS am I using?", "are all my MLSs working?", "add another MLS" or "remove ACTRIS" work too.
 
+### Updating to the latest version
+
+In Claude Code, type `/mls-update`, or ask "update my MLS app". Claude downloads the latest version, installs anything new it needs, checks your setup, and tells you in plain words what's new, based on what changed in this README.
+
+From the shell:
+
+```bash
+./reso_cli update
+```
+
+This runs `git pull`, lists the changes, installs any new Ruby gems, and runs `./reso_cli doctor --offline`. If you've edited any of reso_cli's files, it stops without changing anything and tells you which ones. Your MLS connections are stored outside the repo, so updating never touches them.
+
 ### Where your credentials are stored
 
 MLS connections are saved in **`~/.config/reso_cli/mls.yml`**. That's in your home folder, outside this repo, so they can't be committed to git by accident, and they stay put if you delete or re-clone the repo. The file can only be read by your user account. To keep it somewhere else, set `RESO_CLI_CONFIG=/path/to/mls.yml`.
@@ -140,18 +152,6 @@ A few things to know:
 - Claude never prints saved secrets, and this repo's `.claude/settings.json` stops Claude from reading the config file.
 - **Bearer tokens often expire** (sometimes daily). When a token contains its expiry date, as most do, `/mls-use list` (or `./reso_cli mls`) shows when it expires. To replace an expired token, run `/mls-setup` again with a fresh one and choose to replace the existing entry. OAuth2 client credentials renew automatically.
 - **Check all your MLSs at once** by asking Claude "are all my MLSs working?" (or running `./reso_cli test --all`). You get one line per MLS, showing whether it works and, if not, why: credentials rejected, token expired, or can't connect.
-
-### Updating to the latest version
-
-In Claude Code, type `/mls-update`, or ask "update my MLS app". Claude downloads the latest version, installs anything new it needs, checks your setup, and tells you in plain words what's new, based on what changed in this README.
-
-From the shell:
-
-```bash
-./reso_cli update
-```
-
-This runs `git pull`, lists the changes, installs any new Ruby gems, and runs `./reso_cli doctor --offline`. If you've edited any of reso_cli's files, it stops without changing anything and tells you which ones. Your MLS connections are stored outside the repo, so updating never touches them.
 
 ### Without Claude
 
