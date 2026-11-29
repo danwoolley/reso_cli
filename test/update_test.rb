@@ -44,9 +44,10 @@ class UpdateTest < Minitest::Test
     out
   end
 
+  # --allow-empty: the copied files match the clone when this working copy has no uncommitted changes
   def commit_all(dir, message)
     git(dir, "add", "-A")
-    git(dir, "commit", "-q", "-m", message)
+    git(dir, "commit", "-q", "--allow-empty", "-m", message)
   end
 
   def update(dir = @user)
