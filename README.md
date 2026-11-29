@@ -38,6 +38,23 @@ Once an MLS is connected, just ask Claude in plain English. Here are some things
 - "Switch to MLS-B."
 
 
+## Quick setup with Claude Code
+
+In Claude Code (the desktop app's Code tab, or `claude` in a terminal), start a session in any folder and paste:
+
+```text
+Clone https://github.com/danwoolley/reso_cli into ~/reso_cli and follow the steps in its SETUP_WITH_CLAUDE.md.
+```
+
+Claude downloads reso_cli, installs what it needs, asking you first, and checks that everything works. Then it tells you how to add your first MLS. You'll need:
+
+- **Claude Code**: [claude.com/claude-code](https://claude.com/claude-code), installed and signed in.
+- **macOS or Linux** (on Windows, use [WSL](https://learn.microsoft.com/windows/wsl/install)).
+- **Your password, maybe.** If Ruby or Homebrew needs installing, their installers ask for your computer password, so Claude asks you to run those commands yourself. On a Mac without git, you'll also see a dialog offering to install the Command Line Tools: click **Install**.
+
+Claude Code asks your permission before it runs commands, unless you've turned that off. [SETUP_WITH_CLAUDE.md](SETUP_WITH_CLAUDE.md) shows exactly what it does. To set things up step by step instead, read on.
+
+
 ## Prerequisites
 
 - **macOS or Linux.** On Windows, use [WSL](https://learn.microsoft.com/windows/wsl/install) (Windows Subsystem for Linux) and follow the Linux steps inside it.
@@ -58,7 +75,15 @@ git clone https://github.com/danwoolley/reso_cli.git
 cd reso_cli
 ```
 
-### 2. Add an MLS
+### 2. Check your setup (optional)
+
+```bash
+./reso_cli doctor
+```
+
+This checks Ruby, Bundler, reso_cli's Ruby gems, your MLS config and its file permissions, the cache folder and Google Chrome, then tests each MLS connection. Anything missing is marked ✗, with the command that fixes it. Add `--offline` to skip the connection tests. Run it any time something stops working, or after updating with `git pull`.
+
+### 3. Add an MLS
 
 Start Claude Code in the `reso_cli` folder and type:
 
@@ -126,6 +151,7 @@ You can do everything from the shell:
 
 ```bash
 ./reso_cli setup          # first time only: installs reso_cli's Ruby gems
+./reso_cli doctor         # check that everything is in place, and how to fix what isn't
 
 # Bearer token
 ./reso_cli add "My MLS" --endpoint https://api.my-mls.com/odata --token YOUR_TOKEN
@@ -188,6 +214,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli debug [on|off]` -- show or switch debug mode, which prints a Markdown report on stderr after each command with every request's URL, status, round trip, records returned and size (`RESO_CLI_DEBUG=1` or `0` overrides it for one command)
   - `reso_cli postman FILE` -- show the auth setups in a Postman collection (secrets are never printed)
   - `reso_cli setup` -- install reso_cli's Ruby gems (first-time setup)
+  - `reso_cli doctor` -- check Ruby, gems, MLS config, cache folder and Chrome, and test each MLS connection, with how to fix anything missing (`--offline` skips the connection tests)
 
 File paths can be relative to the folder you run `reso_cli` from, e.g. `./reso_cli postman MyMLS.json`.
 
@@ -219,6 +246,7 @@ The tests run offline in a few seconds. They use a throwaway config file and fak
 - how search flags become OData queries
 - saving results to JSON and CSV, and fetching every page with `--all`
 - health checks, token expiry, metadata refresh, and retrying throttled requests
+- `doctor`: each setup check and the advice it gives, without printing credentials
 - photo slideshow pages: photo order, skipping videos and documents, and escaping listing text
 - listing details pages: field grouping, labels, value formatting, hidden addresses, and escaping
 - price and status history: grouping change records into events, and the fallback built from the listing record

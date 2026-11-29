@@ -1,7 +1,7 @@
 ---
 name: mls-setup
 description: Add a new MLS RESO Web API connection (name, endpoint, credentials) to reso_cli, from connection details the user pastes (or a Postman collection), and handle first-time setup. Use when the user wants to add, connect or set up an MLS ("add another MLS", "connect to Bright MLS", "here are my MLS API credentials"), or replace an existing MLS's credentials, e.g. an expired token.
-allowed-tools: Bash(./reso_cli help), Bash(./reso_cli setup), Bash(./reso_cli mls), Bash(./reso_cli add *), Bash(./reso_cli postman *), Bash(./reso_cli test), Bash(./reso_cli use *), Bash(./reso_cli remove *), Bash(./reso_cli filter *)
+allowed-tools: Bash(./reso_cli help), Bash(./reso_cli setup), Bash(./reso_cli doctor), Bash(./reso_cli doctor *), Bash(./reso_cli mls), Bash(./reso_cli add *), Bash(./reso_cli postman *), Bash(./reso_cli test), Bash(./reso_cli use *), Bash(./reso_cli remove *), Bash(./reso_cli filter *)
 ---
 
 # MLS Setup Skill
@@ -18,16 +18,17 @@ The person may not be technical. Keep it friendly: ask one short question at a t
 
 ## Step 0: Make sure reso_cli can run
 
-Run `./reso_cli help`. If it prints the help text, go to Step 1. Otherwise, the `./reso_cli` wrapper prints exactly what's missing. Fix it with the user, in plain words:
+Run `./reso_cli doctor --offline`. It checks everything reso_cli needs and marks each problem with ✗, followed by → lines that say how to fix it. Lines marked ! are only notes (for example "none yet" for MLS connections, which is expected the first time). If there are no ✗ lines, go to Step 1. Otherwise, fix each ✗ with the user, in plain words:
 
-- **"needs Ruby 3.1 or newer"**:
+- **Ruby** ("needs Ruby 3.1 or newer"):
   - **macOS**: run `brew --version` to check for Homebrew. If it's installed, ask the user whether you may run `brew install ruby`, and run it if they agree. They don't need to change their PATH, because `./reso_cli` finds Homebrew's Ruby automatically. If Homebrew isn't installed, ask the user to install it from https://brew.sh. Its installer asks for their Mac password, so they must run it themselves in Terminal. Then continue with `brew install ruby`.
   - **Linux**: ask the user to run `sudo apt install ruby-full`, or their distribution's equivalent. It needs their password.
   - **Windows**: reso_cli needs WSL (Windows Subsystem for Linux). Point the user to the README.
-- **"needs Bundler"**: ask whether you may run `gem install bundler`.
-- **"gems aren't installed yet"**: run `./reso_cli setup`. It installs the gems using the right Ruby.
+- **Bundler** ("not installed"): ask whether you may run `gem install bundler`.
+- **Ruby gems** ("not installed (or out of date)"): run `./reso_cli setup`. It installs the gems using the right Ruby.
+- **Anything else**: follow its → lines.
 
-Then run `./reso_cli help` again to confirm it works before continuing.
+Then run `./reso_cli doctor --offline` again, and continue once it shows no ✗ lines.
 
 ## Step 1: See what's already set up
 

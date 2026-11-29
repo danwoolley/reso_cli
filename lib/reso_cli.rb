@@ -10,6 +10,8 @@ require "digest"
 require "optparse"
 require "csv"
 require "time"
+require_relative "reso_cli/environment"
+require_relative "reso_cli/doctor"
 require_relative "reso_cli/postman"
 require_relative "reso_cli/slideshow"
 require_relative "reso_cli/detail_page"
@@ -24,12 +26,6 @@ require_relative "reso_cli/mls_filters"
 require_relative "reso_cli/debug"
 
 module ResoCli
-  APP_ROOT           = File.expand_path("../..", __FILE__)
-  # Where MLS configs lived before they moved out of the repo; migrated automatically
-  # (RESO_CLI_LEGACY_CONFIG overrides it; the test suite uses that to stay isolated)
-  LEGACY_CONFIG_PATH = ENV["RESO_CLI_LEGACY_CONFIG"] || File.join(APP_ROOT, "config", "mls.yml")
-  # Metadata cache (RESO_CLI_CACHE_DIR overrides it; the test suite uses that to stay isolated)
-  CACHE_DIR          = File.expand_path(ENV["RESO_CLI_CACHE_DIR"].to_s.empty? ? "~/.cache/mls" : ENV["RESO_CLI_CACHE_DIR"])
   # Retry requests the server rejects as busy/throttled, waiting between attempts
   RETRYABLE_STATUSES = [429, 502, 503, 504].freeze
   MAX_ATTEMPTS       = 4
@@ -63,8 +59,6 @@ module ResoCli
     # Managed by `reso_cli add / use / remove` (or /mls-setup and /mls-use in Claude Code).
   YAML
 
-  # Resolve a path the user typed relative to the folder they ran reso_cli from
-  # (the ./reso_cli wrapper changes into the repo folder before running).
   # The metadata cache file's id for a connection: a hash of its endpoint and the parts of its
   # credentials that identify who signs in (the OAuth token URL, client ID, scope and username,
   # or the bearer token). Never the client secret or password, which can change without
@@ -77,30 +71,6 @@ module ResoCli
                  ["oauth2", auth["endpoint"], auth["client_id"], auth["scope"], auth["username"]]
                end
     Digest::SHA256.hexdigest([endpoint, *identity].map(&:to_s).join("\n"))[0, 12]
-  end
-
-  def self.user_path(path)
-    File.expand_path(path, ENV["RESO_CLI_PWD"].to_s.empty? ? Dir.pwd : ENV["RESO_CLI_PWD"])
-  end
-
-  # A Chrome-family browser that can print to PDF headlessly ($RESO_CLI_CHROME overrides)
-  def self.chrome_path
-    override = ENV["RESO_CLI_CHROME"].to_s
-    return(File.executable?(override) ? override : nil) unless override.empty?
-
-    mac = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-           "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-           "/Applications/Chromium.app/Contents/MacOS/Chromium"]
-    found = mac.find { |p| File.executable?(p) }
-    return found if found
-
-    %w[google-chrome google-chrome-stable chromium chromium-browser microsoft-edge].each do |cmd|
-      ENV["PATH"].to_s.split(File::PATH_SEPARATOR).each do |dir|
-        path = File.join(dir, cmd)
-        return path if File.executable?(path)
-      end
-    end
-    nil
   end
 
   # Print an HTML file to PDF with headless Chrome, waiting for photos to load (lazy-loaded
@@ -169,6 +139,7 @@ module ResoCli
       when "copy-report" then cmd_copy_report(args)
       when "settings"  then cmd_settings(args)
       when "debug"     then cmd_debug(args)
+      when "doctor"    then exit Doctor.run(args)
       when "help", nil, "-h", "--help" then cmd_help
       else
         abort "Unknown command: #{command}. Run 'reso_cli help' for usage."
@@ -190,15 +161,12 @@ module ResoCli
 
     # -- Config storage --
     #
-    # MLS connections live outside the repo (so credentials can't be committed):
-    #   $RESO_CLI_CONFIG, or $XDG_CONFIG_HOME/reso_cli/mls.yml, or ~/.config/reso_cli/mls.yml
+    # MLS connections live outside the repo (so credentials can't be committed); see
+    # ResoCli.resolve_config_path for where.
     # Format: { "active" => NAME, "mls" => { NAME => { "endpoint" => ..., "authentication" => {...} } } }
 
     def config_path
-      @config_path ||= begin
-        base = ENV["XDG_CONFIG_HOME"].to_s.empty? ? "~/.config" : ENV["XDG_CONFIG_HOME"]
-        ENV["RESO_CLI_CONFIG"].to_s.empty? ? File.expand_path(File.join(base, "reso_cli", "mls.yml")) : ResoCli.user_path(ENV["RESO_CLI_CONFIG"])
-      end
+      @config_path ||= ResoCli.resolve_config_path
     end
 
     # Settings for the active MLS (endpoint, authentication, localizations, ...)
@@ -1901,6 +1869,8 @@ module ResoCli
                                         size, plus an estimate of the tokens the output adds to Claude's context
           postman FILE                  Show the MLS auth settings in a Postman collection
           setup                         Install reso_cli's Ruby gems (first-time setup)
+          doctor [--offline]            Check that everything reso_cli needs is in place, with how to fix
+                                        what isn't (--offline: skip testing each MLS connection)
           help                          Show this help
 
         Search/Count Options:
