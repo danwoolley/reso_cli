@@ -140,6 +140,7 @@ module ResoCli
       when "settings"  then cmd_settings(args)
       when "debug"     then cmd_debug(args)
       when "doctor"    then exit Doctor.run(args)
+      when "update"    then abort "Run updates through the wrapper: ./reso_cli update"
       when "help", nil, "-h", "--help" then cmd_help
       else
         abort "Unknown command: #{command}. Run 'reso_cli help' for usage."
@@ -1871,6 +1872,8 @@ module ResoCli
           setup                         Install reso_cli's Ruby gems (first-time setup)
           doctor [--offline]            Check that everything reso_cli needs is in place, with how to fix
                                         what isn't (--offline: skip testing each MLS connection)
+          update                        Download the latest version (git pull), install any new gems, and
+                                        run doctor; stops without changing anything if files were edited
           help                          Show this help
 
         Search/Count Options:

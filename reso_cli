@@ -73,6 +73,54 @@ if [ "$1" = "setup" ]; then
   exit $?
 fi
 
+# `./reso_cli update` downloads the latest version with git, installs any new gems, and runs
+# `doctor --offline` from the new version. It never touches local changes: if any tracked file
+# has been edited, it stops and says so.
+if [ "$1" = "update" ]; then
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "This copy of reso_cli wasn't downloaded with git, so it can't update itself." >&2
+    echo "Get a fresh copy instead: git clone https://github.com/danwoolley/reso_cli.git" >&2
+    exit 1
+  fi
+  changed="$(git status --porcelain --untracked-files=no)"
+  if [ -n "$changed" ]; then
+    echo "Didn't update: these reso_cli files have local changes, and updating could overwrite them:" >&2
+    git status --short --untracked-files=no | sed 's/^/  /' >&2
+    echo "To keep them, commit them. To set them aside and update: git stash, then ./reso_cli update" >&2
+    exit 1
+  fi
+
+  before="$(git rev-parse HEAD)"
+  echo "Downloading the latest version of reso_cli..."
+  if ! git pull --ff-only --quiet; then
+    echo "Couldn't download the update (see the git message above). Check your internet connection and try again." >&2
+    exit 1
+  fi
+  after="$(git rev-parse HEAD)"
+
+  if [ "$before" = "$after" ]; then
+    echo "reso_cli is already up to date."
+  else
+    count="$(git rev-list --count --no-merges "$before..$after")"
+    echo "Updated reso_cli from ${before:0:7} to ${after:0:7} ($count change(s)):"
+    git log --no-merges --format='  - %s' -n 25 "$before..$after"
+    [ "$count" -gt 25 ] && echo "  ... and $((count - 25)) more"
+    if ! git diff --quiet "$before" "$after" -- README.md; then
+      echo
+      echo "The README changed. To see how: git diff $before $after -- README.md"
+    fi
+  fi
+
+  if ! bundle check >/dev/null 2>&1; then
+    echo
+    echo "Installing updated Ruby gems..."
+    bundle install --quiet || exit 1
+  fi
+  echo
+  # Run the doctor from the version just downloaded
+  exec ./reso_cli doctor --offline
+fi
+
 if ! bundle check >/dev/null 2>&1; then
   echo "reso_cli's Ruby gems aren't installed yet. Run: ./reso_cli setup" >&2
   exit 1

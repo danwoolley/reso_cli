@@ -68,4 +68,4 @@ Tell the person, briefly:
 
 - reso_cli is in `~/reso_cli`, and Claude Code sessions started there can search their MLS (for example, "show me active listings in Austin under $500k").
 - `./reso_cli doctor`, run from that folder, checks the setup at any time. Without `--offline`, it also tests each MLS connection.
-- To update later: `git -C ~/reso_cli pull`, then `~/reso_cli/reso_cli doctor`. It says if the gems need reinstalling.
+- To update later, type `/mls-update` (or ask "update my MLS app") in a session started in that folder. From a terminal: `~/reso_cli/reso_cli update`.
