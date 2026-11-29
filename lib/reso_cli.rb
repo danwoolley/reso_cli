@@ -20,6 +20,7 @@ require_relative "reso_cli/history"
 require_relative "reso_cli/comps"
 require_relative "reso_cli/comps_page"
 require_relative "reso_cli/mls_report"
+require_relative "reso_cli/debug"
 
 module ResoCli
   APP_ROOT           = File.expand_path("../..", __FILE__)
@@ -123,6 +124,11 @@ module ResoCli
   class << self
     def run(args)
       command = args.shift
+      debug = debug_on? && command != "debug"
+      if debug
+        Debug.reset!
+        Debug.count_stdout!
+      end
 
       case command
       when "resources" then cmd_resources(args)
@@ -145,6 +151,7 @@ module ResoCli
       when "mls-report" then cmd_mls_report(args)
       when "copy-report" then cmd_copy_report(args)
       when "settings"  then cmd_settings(args)
+      when "debug"     then cmd_debug(args)
       when "help", nil, "-h", "--help" then cmd_help
       else
         abort "Unknown command: #{command}. Run 'reso_cli help' for usage."
@@ -158,6 +165,8 @@ module ResoCli
             "Check the URL and your network/VPN. Some MLSs only accept connections from approved IP addresses."
     rescue => e
       abort "Error: #{e.class}: #{e.message}"
+    ensure
+      print_debug_report if debug
     end
 
     private
@@ -264,19 +273,20 @@ module ResoCli
     end
 
     def client
-      @client ||= build_client(config)
+      @client ||= build_client(config, name: @mls_override || active_mls_name_or_nil)
     end
 
     # A client for any MLS entry (symbolized), not just the active one
-    def build_client(entry)
+    def build_client(entry, name: nil)
       FileUtils.mkdir_p(CACHE_DIR)
-      ResoTransport::Client.new(
+      mls_client = ResoTransport::Client.new(
         endpoint: entry[:endpoint],
         authentication: entry[:authentication],
         md_file: metadata_cache_path(entry[:endpoint]),
         use_replication_endpoint: entry.fetch(:use_replication_endpoint, false),
         logger: Logger.new(File::NULL)
       )
+      debug_on? ? Debug.attach(mls_client, name: name) : mls_client
     end
 
     # -- Retries --
@@ -515,7 +525,7 @@ module ResoCli
       results = mls_entries.map do |name, entry|
         warn "Checking #{name}..."
         { name: name, endpoint: entry["endpoint"], active: name == active_mls_name_or_nil }
-          .merge(check_connection(build_client(symbolize(entry)), entry))
+          .merge(check_connection(build_client(symbolize(entry), name: name), entry))
           .merge(expiry_info(entry))
       end
       puts JSON.pretty_generate(results)
@@ -892,6 +902,49 @@ module ResoCli
       else
         abort "Unknown setting: #{key}. Available: drive-folder"
       end
+    end
+
+    # -- Debug mode --
+
+    # On when `reso_cli debug on` was run; RESO_CLI_DEBUG=1 or 0 overrides it for one command
+    def debug_on?
+      env = ENV["RESO_CLI_DEBUG"].to_s.strip.downcase
+      return %w[1 on true yes].include?(env) unless env.empty?
+
+      settings["debug"] == true
+    rescue StandardError
+      false
+    end
+
+    # reso_cli debug [on|off|status]
+    def cmd_debug(args)
+      case (value = args.shift)
+      when "on", "off"
+        save_settings(settings.merge("debug" => value == "on"))
+      when nil, "status"
+        nil
+      else
+        abort "Usage: reso_cli debug [on|off|status]"
+      end
+      on = debug_on?
+      result = { debug: on }
+      result[:note] = "Each command that contacts an MLS server now prints a debug report on stderr." if value == "on"
+      result[:overridden_by] = "RESO_CLI_DEBUG" unless ENV["RESO_CLI_DEBUG"].to_s.strip.empty?
+      puts JSON.pretty_generate(result)
+    end
+
+    # The debug report goes to the real stderr, after everything the command printed
+    def print_debug_report
+      $stdout.flush
+      entries = (mls_entries(require_any: false) rescue {}) || {}
+      names = entries.each_with_object({}) do |(name, entry), map|
+        host = URI(entry["endpoint"] || entry[:endpoint]).host rescue nil
+        map[host] ||= name if host
+      end
+      report = Debug.report(names: names, active: (active_mls_name_or_nil rescue nil))
+      $stderr.puts("\n#{report}") if report
+    rescue StandardError => e
+      $stderr.puts("(reso_cli debug report failed: #{e.class}: #{e.message})")
     end
 
     # Copy a report's PDF (default: the newest MLS comparison report) into the Drive folder.
@@ -1438,6 +1491,9 @@ module ResoCli
           copy-report [FILE | latest] [--to FOLDER] [--with-html | --html-only]
                                         Copy a report's PDF (default: the newest mls-report) to your Drive folder
           settings [drive-folder PATH]  Show settings, or set the Google Drive folder reports are copied to
+          debug [on|off]                Show (or turn on/off) debug mode: after each command, a Markdown report on stderr
+                                        with every request's URL, status, round trip, records returned and
+                                        size, plus an estimate of the tokens the output adds to Claude's context
           postman FILE                  Show the MLS auth settings in a Postman collection
           setup                         Install reso_cli's Ruby gems (first-time setup)
           help                          Show this help
