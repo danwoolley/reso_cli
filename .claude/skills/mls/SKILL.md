@@ -164,6 +164,34 @@ When the user asks about real estate listings:
 5. **Always use --select**: Request only the fields the answer needs, e.g. `--select CloseDate,ClosePrice` for a price trend, or `--select ListingId,ListPrice,BedroomsTotal,City` for a short list. This matters most with `--all` and with results you analyze in a script rather than show in full, where full records can be hundreds of fields each. Fetch full records only when the user wants a listing's details or you don't yet know which fields matter. If a server rejects `$select` (HTTP 400), retry without it and say so.
 6. **Iterate**: If the user needs more detail on a specific listing, use `reso_cli get` with its key.
 
+## Debug mode
+
+The user can turn on debug mode with `/mls-debug on` or by asking ("turn debug on"). While it's on, every `./reso_cli` command that contacts an MLS server ends its stderr with a Markdown report between `<!-- reso_cli debug -->` and `<!-- /reso_cli debug -->`, like this:
+
+```markdown
+<!-- reso_cli debug -->
+
+---
+
+**🔧 Debug · CRMLS** · 1 request · 412 ms on the network · 530 ms total · output 5.2 KB ≈ 1,520 tokens (estimate)
+
+| # | Request | Status | Time | Records | Size |
+|---|---|---|---|---|---|
+| 1 | Query | ✅ 200 | 412 ms | 10 of 1,025 · 8 fields · more pages | 6.1 KB |
+
+1. GET `https://api.cotality.com/trestle/odata/Property?$filter=City eq 'Irvine'&$top=10`
+
+---
+
+<!-- /reso_cli debug -->
+```
+
+- **Show every report.** After your answer, paste each command's report into your reply exactly as printed, including both marker lines, as plain Markdown so it renders. Never put it inside a code block. One report per command, in the order they ran. Don't summarize, reformat, shorten or merge them, and don't leave any out, including reports from commands whose output you only used to work out the answer.
+- **Keep stderr visible.** Never send stderr to `/dev/null` while debug mode may be on, or the report is lost.
+- **It holds no listing content.** The report has URLs, timings, counts and sizes only, so showing it never reveals protected fields. Credentials in URLs are already replaced with REDACTED.
+- **The token figure is an estimate** of the size of what the command printed (about 3.5 characters per token). It isn't the full cost of the turn, which you can't measure.
+- If no report appears, the command didn't contact the server (for example, `mls` or `use`), or debug mode is off.
+
 ## Important Notes
 
 - **Stale metadata:** if a field or resource the user expects is missing (e.g. `Property X not found`, or `fields` doesn't list it), the cached metadata may be out of date. Run `./reso_cli refresh` to re-download it, then retry.
@@ -171,6 +199,7 @@ When the user asks about real estate listings:
 - **Auth errors** (`Access denied`, 401/403): suggest `/mls-use` to check the MLSs (the token may have expired) and `/mls-setup` to replace the credentials.
 - Field names use RESO Data Dictionary CamelCase (e.g., `ListPrice`, `BedroomsTotal`, not `list_price`)
 - **`--filter` and structured flags are mutually exclusive**: When `--filter` is present, all `--eq`/`--ge`/etc. are ignored. Plan your queries accordingly.
+- **Standing filters:** an MLS can have saved filters (shown as `filters` in `./reso_cli mls`) that reso_cli ANDs into every query to it, including `--filter`, `count`, `get` and the comparison commands. So results and counts are already limited, e.g. to one source MLS on a nationwide feed. Don't repeat them in your own filters. If the user asks why a listing is missing, check whether a standing filter excludes it. To change them, use `/mls-use`.
 - JSON output goes to stdout; format it nicely when presenting to the user (table format preferred).
 
 For detailed RESO field names and common query patterns, see [reference.md](reference.md).
