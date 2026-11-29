@@ -157,6 +157,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli use NAME` -- switch the active MLS
   - `reso_cli add NAME [options]` -- add an MLS connection (`reso_cli add --help` for options)
   - `reso_cli remove NAME` -- remove an MLS connection
+  - `reso_cli rename OLD NEW` -- rename an MLS connection (endpoint and credentials unchanged)
   - `reso_cli test [--all]` -- make a live, authenticated request to the active MLS (or every MLS, one result each)
   - `reso_cli refresh [--all]` -- re-download the active MLS's metadata (or clear every cached copy)
   - `reso_cli photos LISTING_ID` -- open a photo slideshow for a listing (`--output FILE.html`, `--no-open`)

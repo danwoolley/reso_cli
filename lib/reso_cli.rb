@@ -134,6 +134,7 @@ module ResoCli
       when "use"       then cmd_use(args)
       when "add"       then cmd_add(args)
       when "remove"    then cmd_remove(args)
+      when "rename"    then cmd_rename(args)
       when "test"      then cmd_test(args)
       when "postman"   then cmd_postman(args)
       when "refresh"   then cmd_refresh(args)
@@ -493,6 +494,27 @@ module ResoCli
       data.delete("active") if data["active"].nil?
       save_config(data)
       puts JSON.pretty_generate(removed: name, active: data["active"])
+    end
+
+    # Rename an MLS connection. Its endpoint, credentials and active status stay the same.
+    def cmd_rename(args)
+      abort "Usage: reso_cli rename OLD_NAME NEW_NAME (see 'reso_cli mls')" unless args.size == 2
+
+      query, new_name = args.map(&:strip)
+      abort "The new name can't be empty" if new_name.empty?
+
+      name = find_mls_name(query)
+      abort "No MLS named '#{query}'. Available: #{mls_entries(require_any: false).keys.join(', ')}" unless name
+
+      data = config_file
+      clash = data["mls"].keys.find { |n| n != name && n.casecmp?(new_name) }
+      abort "An MLS named '#{clash}' already exists. Choose another name." if clash
+
+      # Rebuild the hash so the renamed MLS keeps its place in the list
+      data["mls"] = data["mls"].to_h { |n, entry| [n == name ? new_name : n, entry] }
+      data["active"] = new_name if data["active"] == name
+      save_config(data)
+      puts JSON.pretty_generate(renamed: name, to: new_name, active: data["active"] == new_name)
     end
 
     # Check that the active MLS accepts our credentials (always makes a live, authenticated request)
@@ -1415,6 +1437,7 @@ module ResoCli
           use NAME                      Switch the active MLS
           add NAME [options]            Add an MLS connection (run 'reso_cli add --help')
           remove NAME                   Remove an MLS connection
+          rename OLD NEW                Rename an MLS connection (endpoint and credentials unchanged)
           test [--all]                  Check that the active MLS (or every MLS) accepts your credentials
           refresh [--all]               Re-download the active MLS's metadata (--all: clear every cache)
           photos LISTING_ID             Open a photo slideshow for a listing (MLS number or ListingKey)
