@@ -18,6 +18,38 @@ if ! ruby_ok; then
   done
 fi
 
+# `./reso_cli doctor` checks everything reso_cli needs. It runs with plain Ruby, so it works
+# before the gems are installed; only a missing or too-old Ruby is reported here.
+if [ "$1" = "doctor" ]; then
+  if ! ruby_ok; then
+    current="$(ruby -e 'print RUBY_VERSION' 2>/dev/null || echo "not installed")"
+    echo "reso_cli doctor"
+    echo
+    echo "  ✗ Ruby: reso_cli needs Ruby 3.1 or newer (found: $current)"
+    case "$(uname -s)" in
+      Darwin)
+        if command -v brew >/dev/null 2>&1; then
+          echo "      → brew install ruby   (no PATH changes needed; ./reso_cli finds Homebrew's Ruby)"
+        else
+          echo "      → Install Homebrew from https://brew.sh (its installer asks for your Mac password),"
+          echo "        then run: brew install ruby"
+        fi
+        ;;
+      Linux)
+        echo "      → Ubuntu/Debian: sudo apt install ruby-full   (other systems: your package manager's Ruby 3.1+)"
+        ;;
+      *)
+        echo "      → See https://www.ruby-lang.org/en/documentation/installation/ (on Windows, use WSL)"
+        ;;
+    esac
+    echo
+    echo "Fix this, then run ./reso_cli doctor again to check the rest."
+    exit 1
+  fi
+  shift
+  exec ruby "$(dirname "$0")/lib/reso_cli/doctor.rb" "$@"
+fi
+
 if ! ruby_ok; then
   current="$(ruby -e 'print RUBY_VERSION' 2>/dev/null || echo "not installed")"
   echo "reso_cli needs Ruby 3.1 or newer (found: $current)." >&2
@@ -37,7 +69,7 @@ fi
 # `./reso_cli setup` installs the gems using the Ruby found above (works even when
 # Homebrew's Ruby isn't on the user's PATH)
 if [ "$1" = "setup" ]; then
-  bundle install && echo "reso_cli is ready. Next: run /mls-setup in Claude Code (or ./reso_cli add) to add an MLS."
+  bundle install && echo "reso_cli is ready. Next: run /mls-setup in Claude Code (or ./reso_cli add) to add an MLS. To check your setup at any time: ./reso_cli doctor"
   exit $?
 fi
 
