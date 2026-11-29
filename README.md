@@ -83,6 +83,24 @@ Claude then tests the connection and tells you whether it worked. Run `/mls-setu
 /mls-use remove ACTRIS    # remove one (Claude asks you to confirm first)
 ```
 
+### Standing filters
+
+An MLS can carry **standing filters** that are added to every query sent to it. They're handy for a nationwide feed when you only want one MLS's listings:
+
+```text
+On cdl-crmls-bo, only show listings from CRMLS
+```
+
+Claude turns that into `OriginatingSystemName eq 'CRMLS'` and runs `reso_cli filter add`. Before the filter is saved, it's checked against the MLS's metadata (field names, and enum values) and the live feed (the MLS must accept it, and it must match some listings), and you see how many listings it leaves. You can add several; they're ANDed together. Without Claude:
+
+```bash
+./reso_cli filter add "OriginatingSystemName eq 'CRMLS'" --mls cdl-crmls-bo
+./reso_cli filter values OriginatingSystemName   # see the values in use
+./reso_cli filter list                           # numbered, for 'filter remove N'
+./reso_cli filter test                           # re-check them all against the live feed
+./reso_cli add NAME ... --filter "EXPR"          # add filters with a new MLS
+```
+
 You don't need the slash commands: plain requests like "switch to CRMLS", "which MLS am I using?", "are all my MLSs working?", "add another MLS" or "remove ACTRIS" work too.
 
 ### Where your credentials are stored
@@ -158,6 +176,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli add NAME [options]` -- add an MLS connection (`reso_cli add --help` for options)
   - `reso_cli remove NAME` -- remove an MLS connection
   - `reso_cli rename OLD NEW` -- rename an MLS connection (endpoint and credentials unchanged)
+  - `reso_cli filter [list|add|remove|clear|test|values] [--mls NAME]` -- manage an MLS's standing filters, ANDed into every query to it (see [Standing filters](#standing-filters))
   - `reso_cli test [--all]` -- make a live, authenticated request to the active MLS (or every MLS, one result each)
   - `reso_cli refresh [--all]` -- re-download the active MLS's metadata (or clear every cached copy)
   - `reso_cli photos LISTING_ID` -- open a photo slideshow for a listing (`--output FILE.html`, `--no-open`)
