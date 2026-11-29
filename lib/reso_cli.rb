@@ -906,11 +906,33 @@ module ResoCli
       resource = client.resources["HistoryTransactional"]
       key = listing["ListingKey"]
       return [] unless resource && key && resource.property("ResourceRecordKey")
+      return history_cache[key.to_s] if history_cache.key?(key.to_s)
 
       query = resource.query.eq(ResourceRecordKey: key).limit(200)
       fetch_results(query, all: true, max: 2000)[:records]
     rescue ResoTransport::RequestError
       []
+    end
+
+    def history_cache = (@history_cache ||= {})
+
+    # Look up the change history of many listings in a few requests (20 listings each)
+    # rather than one request per listing; fetch_history then reads from the cache.
+    # A batch the server rejects is left uncached, so those listings are looked up one by one.
+    def prefetch_history(listings)
+      resource = client.resources["HistoryTransactional"]
+      return unless resource && resource.property("ResourceRecordKey")
+
+      keys = listings.filter_map { |l| l["ListingKey"]&.to_s }.reject(&:empty?).uniq - history_cache.keys
+      keys.each_slice(20) do |batch|
+        filter = batch.map { |k| "ResourceRecordKey eq '#{k.gsub("'", "''")}'" }.join(" or ")
+        query = resource.query.set_query_params("$filter" => filter).limit(200)
+        records = fetch_results(query, all: true, max: 2000 * batch.size)[:records]
+        found = records.group_by { |r| r["ResourceRecordKey"].to_s }
+        batch.each { |k| history_cache[k] = found[k] || [] }
+      rescue ResoTransport::RequestError
+        next
+      end
     end
 
     # Shared by photos and details: find the listing, build the page, save it, open it
@@ -1440,9 +1462,18 @@ module ResoCli
       abort "No listing found with MLS number or ListingKey '#{id}' on #{active_mls_name}." unless subject
 
       resource = resolve_resource("Property")
+      # Ask only for the fields comps uses (those this MLS has); fall back to whole records
+      # if the server rejects $select
+      fields = Comps::FIELDS.select { |f| resource.property(f) }
       search = lambda do |m, r|
         options = Comps.criteria(subject, months: m, radius: r).merge(top: 200)
-        candidates = fetch_results(build_query(resource, options), all: true, max: 1000)[:records]
+        candidates = begin
+          fetch_results(build_query(resource, options.merge(select: fields)), all: true, max: 1000)[:records]
+        rescue ResoTransport::RequestError => e
+          raise unless e.response.is_a?(Hash) && e.response[:status] == 400
+
+          fetch_results(build_query(resource, options), all: true, max: 1000)[:records]
+        end
         Comps.rank(subject, candidates, radius: r, months: m, max: max)
       end
       comps = search.(months, radius)
@@ -1467,10 +1498,11 @@ module ResoCli
       detail_for = {}
       if details
         listings = [subject] + comps.map do |c|
-          listing = with_media[c.record["ListingId"].to_s] || c.record.dup
+          listing = with_media[c.record["ListingId"].to_s] || full_listing(resource, c.record)
           listing["Media"] ||= fetch_media(listing)
           listing
         end
+        prefetch_history(listings)
         listings.each do |listing|
           page = write_detail_page(listing)
           detail_for[listing["ListingId"].to_s] = Pathname.new(page).relative_path_from(File.dirname(path)).to_s
@@ -1492,6 +1524,16 @@ module ResoCli
       result[:saved] = path
       result[:opened] = open_page && open_in_browser(path)
       puts JSON.pretty_generate(result)
+    end
+
+    # A comp's whole record, for its details page, when the batch lookup didn't return it
+    # (the comps search itself asks only for the fields comps uses)
+    def full_listing(resource, record)
+      id = record["ListingId"].to_s
+      found = with_retries { resource.query.eq(ListingId: id).limit(1).results.first } unless id.empty?
+      found || record.dup
+    rescue ResoTransport::RequestError
+      record.dup
     end
 
     # Full records with Media expanded, keyed by ListingId, fetched in batches.

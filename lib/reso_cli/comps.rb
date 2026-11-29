@@ -34,6 +34,12 @@ module ResoCli
     end
 
     # Search options (as for reso_cli search) for closed sales similar to the subject
+    # The fields comps needs from each candidate: to rank it and to show it on the comps page.
+    # Searching for just these keeps a comps search small (full records run to hundreds of fields).
+    FIELDS = %w[ListingId ListingKey StandardStatus PropertyType PropertySubType ListPrice ClosePrice CloseDate
+                LivingArea BedroomsTotal BathroomsTotalInteger Latitude Longitude UnparsedAddress StreetNumber
+                StreetNumberNumeric StreetName StreetSuffix City StateOrProvince PostalCode].freeze
+
     def criteria(subject, months:, radius:, today: Date.today)
       options = { eq: {}, ne: {}, gt: {}, ge: {}, lt: {}, le: {} }
       options[:eq]["StandardStatus"] = "Closed"
