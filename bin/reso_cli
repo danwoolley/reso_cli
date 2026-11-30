@@ -1,4 +1,9 @@
 #!/usr/bin/env ruby
 require_relative "../lib/reso_cli"
 
+# Arguments come tagged with the shell's locale encoding (binary under LANG=C), so a name or
+# value like "Cañon City" wouldn't mix with reso_cli's UTF-8 text. Treat them as the UTF-8
+# they almost always are.
+ARGV.map! { |arg| (utf8 = arg.dup.force_encoding(Encoding::UTF_8)).valid_encoding? ? utf8 : arg }
+
 ResoCli.run(ARGV)
