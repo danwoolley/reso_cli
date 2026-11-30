@@ -1,8 +1,8 @@
 GIT
   remote: https://github.com/danwoolley/reso_transport
-  revision: f92d2e09e69882224996df6397ee7547448612b0
+  revision: 26b31e9f6a7582e2e5171046db47a567cfa397b9
   specs:
-    reso_transport (2.1.0)
+    reso_transport (2.2.0)
       faraday (~> 2)
       faraday-net_http_persistent (~> 2)
       rexml
