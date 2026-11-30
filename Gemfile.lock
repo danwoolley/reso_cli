@@ -1,11 +1,11 @@
 GIT
   remote: https://github.com/danwoolley/reso_transport
-  revision: 26b31e9f6a7582e2e5171046db47a567cfa397b9
+  revision: 5f5b323ac0f06d676214164568b2a6e2402763c7
   specs:
-    reso_transport (2.2.0)
+    reso_transport (2.4.0)
       faraday (~> 2)
       faraday-net_http_persistent (~> 2)
-      rexml
+      rexml (>= 3.4.2)
 
 GEM
   remote: https://rubygems.org/

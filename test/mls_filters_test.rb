@@ -42,14 +42,14 @@ class MlsFiltersTest < Minitest::Test
   end
 
   def test_standing_filters_are_anded_into_every_query
-    @client.mls_filters = ["OriginatingSystemName eq 'CRMLS'", "ListPrice gt 0 or City eq 'X'"]
+    @client.default_filters = F::Standing.new(["OriginatingSystemName eq 'CRMLS'", "ListPrice gt 0 or City eq 'X'"])
     assert_equal "City eq 'Irvine' and OriginatingSystemName eq 'CRMLS' and (ListPrice gt 0 or City eq 'X')",
                  params_for("--eq", "City=Irvine")["$filter"]
     assert_equal "OriginatingSystemName eq 'CRMLS' and (ListPrice gt 0 or City eq 'X')", params_for("--top", "1")["$filter"]
   end
 
   def test_raw_filter_with_or_is_grouped
-    @client.mls_filters = ["OriginatingSystemName eq 'CRMLS'"]
+    @client.default_filters = F::Standing.new(["OriginatingSystemName eq 'CRMLS'"])
     assert_equal "(City eq 'A' or City eq 'B') and OriginatingSystemName eq 'CRMLS'",
                  params_for("--filter", "City eq 'A' or City eq 'B'")["$filter"]
     assert_equal "(City eq 'A' or City eq 'B') and OriginatingSystemName eq 'CRMLS'",
@@ -57,18 +57,20 @@ class MlsFiltersTest < Minitest::Test
   end
 
   def test_filters_only_go_to_resources_with_their_fields
-    @client.mls_filters = ["OriginatingSystemName eq 'CRMLS'", "City eq 'Irvine'"]
+    @client.default_filters = F::Standing.new(["OriginatingSystemName eq 'CRMLS'", "City eq 'Irvine'"])
     office = @client.resources.fetch("Office").query.limit(1).send(:compile_params)
     lookup = @client.resources.fetch("Lookup").query.limit(1).send(:compile_params)
     assert_equal "OriginatingSystemName eq 'CRMLS'", office["$filter"]
     refute lookup.key?("$filter")
   end
 
+  # reso_transport groups filters with a top-level "or" before ANDing them; standing filters rely on it
   def test_top_level_or
-    assert F.top_level_or?("A eq 1 or B eq 2")
-    refute F.top_level_or?("(A eq 1 or B eq 2)")
-    refute F.top_level_or?("City eq 'this or that'")
-    refute F.top_level_or?("Orientation eq 1")
+    or_ = ->(expr) { ResoTransport.top_level_or?(expr) }
+    assert or_.("A eq 1 or B eq 2")
+    refute or_.("(A eq 1 or B eq 2)")
+    refute or_.("City eq 'this or that'")
+    refute or_.("Orientation eq 1")
   end
 
   def test_check_accepts_a_good_filter
