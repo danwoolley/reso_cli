@@ -66,11 +66,11 @@ Claude Code asks your permission before it runs commands, unless you've turned t
 
 - **macOS or Linux.** On Windows, use [WSL](https://learn.microsoft.com/windows/wsl/install) (Windows Subsystem for Linux) and follow the Linux steps inside it.
 - **Claude Code**: [claude.com/claude-code](https://claude.com/claude-code). This is optional; everything also works from the shell.
-- **Ruby 3.1 or newer.** You don't need to set this up in advance: `/mls-setup` checks for it and helps you install it. To do it yourself:
+- **Ruby 3.3 or newer.** You don't need to set this up in advance: `/mls-setup` checks for it and helps you install it. To do it yourself:
   - **macOS:** the built-in Ruby is too old. Install [Homebrew](https://brew.sh), then run `brew install ruby`. You don't need to change your PATH; `./reso_cli` finds Homebrew's Ruby automatically.
-  - **Ubuntu/Debian:** `sudo apt install ruby-full`
+  - **Debian 13 or Ubuntu 24.10 and later:** `sudo apt install ruby-full`. Older releases, such as Ubuntu 24.04, package an older Ruby, so use a version manager instead.
   - **Other systems:** [ruby-lang.org/en/documentation/installation](https://www.ruby-lang.org/en/documentation/installation/)
-  - Version managers (rbenv, rvm, asdf) work too, with any Ruby 3.1 or newer.
+  - Version managers (rbenv, rvm, asdf, mise) work too, with any Ruby 3.3 or newer.
 
 
 ## Manual setup
@@ -285,7 +285,7 @@ The tests run offline in a few seconds. They use a throwaway config file and fak
 - comparable sales: search criteria, distance, ranking, the value range and the page
 - feed comparison: field classification, the comparison page, and the batch report
 
-GitHub Actions runs them on every push and pull request, with Ruby 3.1 and 3.4.
+GitHub Actions runs them on every push and pull request, with Ruby 3.3, 3.4 and 4.0.
 
 
 ## Claude Code usage

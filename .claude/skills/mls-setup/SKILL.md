@@ -20,9 +20,9 @@ The person may not be technical. Keep it friendly: ask one short question at a t
 
 Run `./reso_cli doctor --offline`. It checks everything reso_cli needs and marks each problem with ✗, followed by → lines that say how to fix it. Lines marked ! are only notes (for example "none yet" for MLS connections, which is expected the first time). If there are no ✗ lines, go to Step 1. Otherwise, fix each ✗ with the user, in plain words:
 
-- **Ruby** ("needs Ruby 3.1 or newer"):
+- **Ruby** ("needs Ruby 3.3 or newer"):
   - **macOS**: run `brew --version` to check for Homebrew. If it's installed, ask the user whether you may run `brew install ruby`, and run it if they agree. They don't need to change their PATH, because `./reso_cli` finds Homebrew's Ruby automatically. If Homebrew isn't installed, ask the user to install it from https://brew.sh. Its installer asks for their Mac password, so they must run it themselves in Terminal. Then continue with `brew install ruby`.
-  - **Linux**: ask the user to run `sudo apt install ruby-full`, or their distribution's equivalent. It needs their password.
+  - **Linux**: on Debian 13 or Ubuntu 24.10 and later, ask the user to run `sudo apt install ruby-full`, or their distribution's equivalent. It needs their password. Older releases, such as Ubuntu 24.04, package a Ruby older than 3.3, so point the user to a version manager such as rbenv or mise (https://www.ruby-lang.org/en/documentation/installation/) instead.
   - **Windows**: reso_cli needs WSL (Windows Subsystem for Linux). Point the user to the README.
 - **Bundler** ("not installed"): ask whether you may run `gem install bundler`.
 - **Ruby gems** ("not installed (or out of date)"): run `./reso_cli setup`. It installs the gems using the right Ruby.
