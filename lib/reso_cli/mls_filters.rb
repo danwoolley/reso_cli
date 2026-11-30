@@ -52,36 +52,14 @@ module ResoCli
       resource.properties.map(&:name) + resource.expandable.map(&:name)
     end
 
+    # An MLS's standing filters, as its client's default_filters: reso_transport ANDs the ones
+    # this returns for a resource into every query to it (parenthesizing any with a top-level "or")
+    Standing = Struct.new(:filters) do
+      def call(resource) = Array(filters).select { |f| MlsFilters.applies_to?(resource, f) }
+    end
+
     # Standing filters that apply to this resource's queries
-    def applicable(resource)
-      filters = Array(resource.client.respond_to?(:mls_filters) && resource.client.mls_filters)
-      filters.select { |f| applies_to?(resource, f) }
-    end
-
-    # AND the standing filters onto a query's own $filter
-    def combine(base, filters)
-      parts = filters.map { |f| group(f) }
-      parts.unshift(group(base)) unless base.to_s.strip.empty?
-      parts.join(" and ")
-    end
-
-    # Parenthesize an expression that has a top-level "or", so ANDing it keeps its meaning
-    def group(expr)
-      top_level_or?(expr) ? "(#{expr})" : expr
-    end
-
-    def top_level_or?(expr)
-      depth = 0
-      text = expr.gsub(STRING_LITERAL) { |s| "x" * s.length }
-      text.scan(/\(|\)|\bor\b/i) do |t|
-        case t
-        when "(" then depth += 1
-        when ")" then depth -= 1
-        else return true if depth.zero?
-        end
-      end
-      false
-    end
+    def applicable(resource) = resource.client.default_filters_for(resource)
 
     # Check an expression against a resource's metadata. Fixes what it safely can (field-name
     # case, an enum value given by its display name) and reports the rest as errors.
@@ -161,20 +139,3 @@ module ResoCli
     end
   end
 end
-
-# Each client carries its MLS's standing filters...
-ResoTransport::Client.attr_accessor :mls_filters
-
-# ...and every query built from it adds the ones that apply to its resource
-module ResoCli
-  module MlsFilterQuery
-    def compile_params
-      params = super
-      filters = MlsFilters.applicable(resource)
-      return params if filters.empty?
-
-      params.merge("$filter" => MlsFilters.combine(params["$filter"], filters))
-    end
-  end
-end
-ResoTransport::Query.prepend(ResoCli::MlsFilterQuery)

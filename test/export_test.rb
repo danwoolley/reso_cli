@@ -5,21 +5,23 @@ require "csv"
 class ExportTest < Minitest::Test
   # Stands in for a ResoTransport query: a first page plus @odata.nextLink pages
   class FakeQuery
-    FakeResource = Struct.new(:pages) do
-      def get_next_link_results(link) = pages.fetch(link)
-      def parse(values) = values
-    end
-
-    attr_reader :next_link, :resource
+    attr_reader :next_link
 
     def initialize(first_page, first_link, later_pages)
       @first_page = first_page
       @next_link = first_link
-      @resource = FakeResource.new(later_pages)
+      @pages = later_pages
     end
 
     def results = @first_page.dup
-    def handle_response(page) = page
+
+    def next_page
+      return nil unless @next_link
+
+      page = @pages.fetch(@next_link)
+      @next_link = page["@odata.nextLink"]
+      page["value"]
+    end
   end
 
   def setup

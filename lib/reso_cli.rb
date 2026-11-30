@@ -5,7 +5,6 @@ require "fileutils"
 require "pathname"
 require "cgi"
 require "tmpdir"
-require "logger"
 require "digest"
 require "optparse"
 require "csv"
@@ -285,10 +284,9 @@ module ResoCli
         token_store: token_cache_path(entry),
         retries: retry_options,
         use_replication_endpoint: entry.fetch(:use_replication_endpoint, false),
-        logger: Logger.new(File::NULL)
+        # Standing filters ANDed into every query to this MLS (see MlsFilters)
+        default_filters: MlsFilters::Standing.new(Array(entry[:filters]))
       )
-      # Standing filters ANDed into every query to this MLS (see MlsFilters)
-      mls_client.mls_filters = Array(entry[:filters])
       debug_on? ? Debug.attach(mls_client, name: name) : mls_client
     end
 
@@ -715,18 +713,26 @@ module ResoCli
     # How many records match these filters (nil = some, but the MLS doesn't report counts).
     # Raises FilterError with the MLS's own explanation when it rejects the filter.
     def live_count(resource, filters)
-      saved = client.mls_filters
-      client.mls_filters = filters
-      total = resource.query.count
-      return total if total.positive?
+      with_standing_filters(filters) do
+        total = resource.query.count
+        next total if total.positive?
 
-      resource.query.limit(1).results.any? ? nil : 0
+        resource.query.limit(1).results.any? ? nil : 0
+      end
     rescue ResoTransport::RequestError => e
       raise FilterError, "The MLS rejected the filter: #{server_error_text(e)}\n" \
                          "Filters sent: #{filters.join(' and ')}\n" \
                          "Check the field names and values with 'reso_cli filter values FIELD'."
+    end
+
+    # Run the block with these standing filters in place of the MLS's own
+    def with_standing_filters(filters)
+      standing = client.default_filters
+      saved = standing.filters
+      standing.filters = filters
+      yield
     ensure
-      client.mls_filters = saved
+      standing.filters = saved if standing
     end
 
     # The error the server gave, from its response body when it has one
@@ -760,13 +766,11 @@ module ResoCli
 
     # Tally a field's values over up to `sample` records, ignoring the standing filters
     def sampled_values(resource, field, sample)
-      saved = client.mls_filters
-      client.mls_filters = []
-      query = resource.query.select(field).limit([sample, 200].min)
-      records = fetch_results(query, all: true, max: sample)[:records]
+      records = with_standing_filters([]) do
+        query = resource.query.select(field).limit([sample, 200].min)
+        fetch_results(query, all: true, max: sample)[:records]
+      end
       records.flat_map { |r| Array(r[field] || r[field.to_sym]) }.compact.map(&:to_s).tally.sort_by { |v, n| [-n, v] }
-    ensure
-      client.mls_filters = saved
     end
 
     def field_values(name, field, sample:)
@@ -860,7 +864,7 @@ module ResoCli
       mls_client.authentication.reset
       mls_client.connection.options.open_timeout = 15
       mls_client.connection.options.timeout = 30
-      response = mls_client.connection.get("") { |req| req.headers["Accept"] = "application/json" }
+      response = mls_client.ping
       return { ok: true, http_status: response.status } if response.success?
 
       error = case response.status
@@ -871,10 +875,11 @@ module ResoCli
       { ok: false, http_status: response.status, error: with_expiry_hint(error, entry) }
     rescue ResoTransport::AccessDenied => e
       { ok: false, error: with_expiry_hint(e.message, entry) }
+    rescue ResoTransport::NoResponse, Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError => e
+      reason = e.is_a?(ResoTransport::NoResponse) && e.cause ? e.cause.message : e.message
+      { ok: false, error: "could not connect (#{reason}); check the URL and network, or whether the MLS only allows approved IP addresses" }
     rescue ResoTransport::RequestError => e
       { ok: false, error: e.message }
-    rescue Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError => e
-      { ok: false, error: "could not connect (#{e.message}); check the URL and network, or whether the MLS only allows approved IP addresses" }
     end
 
     def with_expiry_hint(message, entry)
@@ -1747,20 +1752,16 @@ module ResoCli
     # until there are no more or `max` records have been fetched.
     def fetch_results(query, all: false, max: DEFAULT_MAX_RECORDS)
       records = query.results
-      next_link = query.next_link
       hit_max = false
 
       if all
-        while next_link
+        while query.next_link
           if records.length >= max
             hit_max = true
             break
           end
           warn "Fetched #{records.length} records so far..."
-          link = next_link
-          parsed = query.handle_response(query.resource.get_next_link_results(link))
-          records.concat(query.resource.parse(Array(parsed["value"])))
-          next_link = parsed["@odata.nextLink"]
+          records.concat(query.next_page)
         end
         if records.length > max
           records = records.first(max)
@@ -1768,7 +1769,7 @@ module ResoCli
         end
       end
 
-      { records: records, next_link: next_link, hit_max: hit_max, max: max }
+      { records: records, next_link: query.next_link, hit_max: hit_max, max: max }
     end
 
     # Write records to FILE (CSV if it ends in .csv, otherwise JSON) and describe what was saved
@@ -1833,35 +1834,20 @@ module ResoCli
       end
 
       resource = resolve_resource(resource_name)
-
-      # A direct lookup by key can't carry a $filter, so with standing filters, search by key instead
-      if MlsFilters.applicable(resource).any? && (pk = resource.entity_type.primary_key)
-        pk_type = resource.property(pk)&.data_type
-        literal = pk_type.nil? || pk_type == "Edm.String" ? "'#{key.gsub("'", "''")}'" : key
-        query = resource.query.set_query_params("$filter" => "#{pk} eq #{literal}").limit(1)
-        query = query.select(*select_fields.split(",")) if select_fields
-        parsed = query.handle_response(query.response)["value"]&.first
-        abort "No #{resource_name} with #{pk} #{key} matches this MLS's standing filters (see 'reso_cli filter list')." unless parsed
-        print_get_result(resource, parsed, output_file, include_protected)
-        return
+      # With standing filters, reso_transport looks the key up with a filtered query, since a
+      # direct lookup by key can't carry a $filter; the record must match them too
+      record = resource.find(key, select: select_fields&.split(","))
+      unless record
+        pk = resource.primary_key || "key"
+        if MlsFilters.applicable(resource).any?
+          abort "No #{resource_name} with #{pk} #{key} matches this MLS's standing filters (see 'reso_cli filter list')."
+        end
+        abort "No #{resource_name} with #{pk} #{key}."
       end
-
-      url = "#{resource.url}('#{key}')"
-      url += "?$select=#{select_fields}" if select_fields
-
-      response = client.connection.get(url) { |req| req.headers["Accept"] = "application/json" }
-
-      unless response.success?
-        abort "Error: Received #{response.status} for #{resource_name}('#{key}')"
-      end
-
-      parsed = JSON.parse(response.body)
-      print_get_result(resource, parsed, output_file, include_protected)
+      print_get_result(record, output_file, include_protected)
     end
 
-    def print_get_result(resource, parsed, output_file, include_protected)
-      resource.entity_type.parse(parsed)
-
+    def print_get_result(parsed, output_file, include_protected)
       if output_file
         puts JSON.pretty_generate(save_summary(output_file, { records: [parsed], next_link: nil, hit_max: false }))
       elsif include_protected
