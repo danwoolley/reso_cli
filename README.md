@@ -146,6 +146,8 @@ MLS connections are saved in **`~/.config/reso_cli/mls.yml`**. That's in your ho
 
 You don't need to edit this file. If you want to see its format, look at `config/mls.yml.example`.
 
+For MLSs that sign in with a client ID and secret, reso_cli also saves the temporary access token the server hands back, in a `tokens` folder next to that file (also readable only by your user account). Later commands reuse it until it expires instead of signing in every time, which makes each command noticeably faster. If the server stops accepting a saved token, reso_cli signs in again on its own. `reso_cli test` always signs in afresh, and removing an MLS or replacing its credentials deletes its saved token.
+
 A few things to know:
 
 - **Pasted credentials become part of your Claude conversation.** That's normally fine for MLS API keys. If you'd rather keep a secret out of the chat, use a Postman collection, or run `./reso_cli add` yourself in a terminal (see below).
@@ -208,7 +210,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli mls` -- list configured MLSs (credentials are never printed)
   - `reso_cli use NAME` -- switch the active MLS
   - `reso_cli add NAME [options]` -- add an MLS connection (`reso_cli add --help` for options)
-  - `reso_cli remove NAME` -- remove an MLS connection, with its standing filters, cached metadata (unless another connection uses the same file) and cached comps pages
+  - `reso_cli remove NAME` -- remove an MLS connection, with its standing filters, cached metadata and saved access token (unless another connection uses the same file) and cached comps pages
   - `reso_cli rename OLD NEW` -- rename an MLS connection (endpoint and credentials unchanged)
   - `reso_cli filter [list|add|remove|clear|test|values] [--mls NAME]` -- manage an MLS's standing filters, ANDed into every query to it (see [Standing filters](#standing-filters))
   - `reso_cli test [--all]` -- make a live, authenticated request to the active MLS (or every MLS, one result each)

@@ -1,14 +1,16 @@
 GIT
   remote: https://github.com/danwoolley/reso_transport
-  revision: c94d4ac5f4013d331423d86822382c70353ed396
+  revision: f92d2e09e69882224996df6397ee7547448612b0
   specs:
-    reso_transport (2.0.0)
+    reso_transport (2.1.0)
       faraday (~> 2)
+      faraday-net_http_persistent (~> 2)
       rexml
 
 GEM
   remote: https://rubygems.org/
   specs:
+    connection_pool (2.5.5)
     csv (3.3.7)
     faraday (2.14.1)
       faraday-net_http (>= 2.0, < 3.5)
@@ -16,11 +18,16 @@ GEM
       logger
     faraday-net_http (3.4.2)
       net-http (~> 0.5)
+    faraday-net_http_persistent (2.3.1)
+      faraday (~> 2.5)
+      net-http-persistent (>= 4.0.4, < 5)
     json (2.18.1)
     logger (1.7.0)
     minitest (5.27.0)
     net-http (0.9.1)
       uri (>= 0.11.1)
+    net-http-persistent (4.0.8)
+      connection_pool (>= 2.2.4, < 4)
     rake (13.4.2)
     rexml (3.4.4)
     uri (1.1.1)
@@ -30,6 +37,7 @@ PLATFORMS
   ruby
 
 DEPENDENCIES
+  connection_pool (< 3)
   csv
   minitest (~> 5.0)
   rake

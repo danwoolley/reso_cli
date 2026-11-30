@@ -258,6 +258,18 @@ module ResoCli
       File.join(CACHE_DIR, "metadata-#{ResoCli.metadata_cache_key(entry[:endpoint], entry[:authentication])}.xml")
     end
 
+    # Where an MLS's OAuth access token is kept between commands, so each command doesn't sign
+    # in again while the token is still valid. Next to the MLS config, private like it, and
+    # named like the metadata cache: by a one-way hash of the connection's sign-in identity.
+    # Static bearer tokens have no file: they're already in the config.
+    def token_dir
+      File.join(File.dirname(config_path), "tokens")
+    end
+
+    def token_cache_path(entry = config)
+      File.join(token_dir, "token-#{ResoCli.metadata_cache_key(entry[:endpoint], entry[:authentication])}.json")
+    end
+
     def client
       @client ||= build_client(config, name: @mls_override || active_mls_name_or_nil)
     end
@@ -269,6 +281,7 @@ module ResoCli
         endpoint: entry[:endpoint],
         authentication: entry[:authentication],
         md_file: metadata_cache_path(entry),
+        token_store: token_cache_path(entry),
         use_replication_endpoint: entry.fetch(:use_replication_endpoint, false),
         logger: Logger.new(File::NULL)
       )
@@ -481,7 +494,12 @@ module ResoCli
       data["mls"][name]["filters"] = kept_filters if kept_filters.any?
       data["active"] = name if opts[:activate] || data["active"].nil?
       save_config(data)
-      delete_unused_metadata(data) if replaced_entry
+      if replaced_entry
+        delete_unused_metadata(data)
+        # New credentials start with a fresh sign-in, even when they sign in as the same client
+        FileUtils.rm_f(token_cache_path(symbolize(data["mls"][name])))
+        delete_unused_tokens(data)
+      end
 
       # Each new filter is checked (metadata + live feed) and saved only if it passes
       filter_errors = []
@@ -521,6 +539,8 @@ module ResoCli
         metadata_files: delete_unused_metadata(data),
         comps_pages: delete_comps_pages(name, data["mls"].keys)
       }
+      tokens = delete_unused_tokens(data)
+      cleaned[:saved_sign_ins] = tokens if tokens.positive?
       puts JSON.pretty_generate(removed: name, active: data["active"], cleaned_up: cleaned,
                                 note: "Details and photo pages are named by listing number, not MLS, so they're kept; " \
                                       "so are MLS comparison reports. Clear them by deleting #{CACHE_DIR}.")
@@ -532,6 +552,16 @@ module ResoCli
     def delete_unused_metadata(data)
       in_use = data["mls"].values.map { |e| metadata_cache_path(symbolize(e)) }
       unused = Dir.glob(File.join(CACHE_DIR, "metadata-*.xml")) - in_use
+      unused.each { |f| File.delete(f) }
+      unused.size
+    rescue StandardError
+      0
+    end
+
+    # Delete every saved access token that no configured connection uses. Returns how many.
+    def delete_unused_tokens(data)
+      in_use = data["mls"].values.map { |e| token_cache_path(symbolize(e)) }
+      unused = Dir.glob(File.join(token_dir, "token-*.json")) - in_use
       unused.each { |f| File.delete(f) }
       unused.size
     rescue StandardError
@@ -844,7 +874,9 @@ module ResoCli
     end
 
     # Make one live, authenticated request. Returns { ok:, http_status:, error: } and never raises.
+    # It signs in again rather than reusing a saved access token, so it checks the credentials.
     def check_connection(mls_client, entry)
+      mls_client.authentication.reset
       mls_client.connection.options.open_timeout = 15
       mls_client.connection.options.timeout = 30
       response = with_retries("the connection check") do
