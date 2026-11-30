@@ -103,7 +103,8 @@ if [ "$1" = "update" ]; then
   else
     count="$(git rev-list --count --no-merges "$before..$after")"
     echo "Updated reso_cli from ${before:0:7} to ${after:0:7} ($count change(s)):"
-    git log --no-merges --format='  - %s' -n 25 "$before..$after"
+    # --no-pager: in a terminal, git would otherwise show the list in a pager and wait for q
+    git --no-pager log --no-merges --format='  - %s' -n 25 "$before..$after"
     [ "$count" -gt 25 ] && echo "  ... and $((count - 25)) more"
     if ! git diff --quiet "$before" "$after" -- README.md; then
       echo
