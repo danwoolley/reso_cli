@@ -16,7 +16,7 @@ require_relative "environment"
 
 module ResoCli
   module Doctor
-    MIN_RUBY = "3.1"
+    MIN_RUBY = "3.3"
     SETUP_HINT = "Run /mls-setup in Claude Code (or ./reso_cli add) to add one."
 
     # status is :ok, :warn (works, but worth knowing) or :fail (reso_cli won't work until fixed)
@@ -76,7 +76,8 @@ module ResoCli
       else
         Check.new(:fail, "Ruby #{version}", "reso_cli needs Ruby #{MIN_RUBY} or newer",
                   ["macOS: brew install ruby   (Homebrew: https://brew.sh)",
-                   "Ubuntu/Debian: sudo apt install ruby-full"])
+                   "Debian 13+ or Ubuntu 24.10+: sudo apt install ruby-full",
+                   "Older Linux releases: a version manager such as rbenv or mise"])
       end
     end
 

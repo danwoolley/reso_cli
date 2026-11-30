@@ -5,7 +5,7 @@
 export RESO_CLI_PWD="$PWD"
 
 ruby_ok() {
-  command -v ruby >/dev/null 2>&1 && ruby -e 'exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.1") ? 0 : 1)' 2>/dev/null
+  command -v ruby >/dev/null 2>&1 && ruby -e 'exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.3") ? 0 : 1)' 2>/dev/null
 }
 
 # macOS ships an old Ruby. If Homebrew's Ruby is installed, use it without needing PATH changes.
@@ -25,7 +25,7 @@ if [ "$1" = "doctor" ]; then
     current="$(ruby -e 'print RUBY_VERSION' 2>/dev/null || echo "not installed")"
     echo "reso_cli doctor"
     echo
-    echo "  ✗ Ruby: reso_cli needs Ruby 3.1 or newer (found: $current)"
+    echo "  ✗ Ruby: reso_cli needs Ruby 3.3 or newer (found: $current)"
     case "$(uname -s)" in
       Darwin)
         if command -v brew >/dev/null 2>&1; then
@@ -36,7 +36,9 @@ if [ "$1" = "doctor" ]; then
         fi
         ;;
       Linux)
-        echo "      → Ubuntu/Debian: sudo apt install ruby-full   (other systems: your package manager's Ruby 3.1+)"
+        echo "      → Debian 13+ or Ubuntu 24.10+: sudo apt install ruby-full"
+        echo "        Older releases (such as Ubuntu 24.04) package an older Ruby; use a version manager"
+        echo "        such as rbenv or mise instead: https://www.ruby-lang.org/en/documentation/installation/"
         ;;
       *)
         echo "      → See https://www.ruby-lang.org/en/documentation/installation/ (on Windows, use WSL)"
@@ -52,9 +54,10 @@ fi
 
 if ! ruby_ok; then
   current="$(ruby -e 'print RUBY_VERSION' 2>/dev/null || echo "not installed")"
-  echo "reso_cli needs Ruby 3.1 or newer (found: $current)." >&2
+  echo "reso_cli needs Ruby 3.3 or newer (found: $current)." >&2
   echo "  macOS:         brew install ruby   (Homebrew: https://brew.sh)" >&2
-  echo "  Ubuntu/Debian: sudo apt install ruby-full" >&2
+  echo "  Debian 13+ or Ubuntu 24.10+: sudo apt install ruby-full" >&2
+  echo "  Older Linux releases: a version manager such as rbenv or mise" >&2
   echo "  Other:         https://www.ruby-lang.org/en/documentation/installation/" >&2
   exit 1
 fi

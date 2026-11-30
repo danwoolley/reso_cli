@@ -10,7 +10,7 @@ GIT
 GEM
   remote: https://rubygems.org/
   specs:
-    connection_pool (2.5.5)
+    connection_pool (3.0.3)
     csv (3.3.7)
     faraday (2.14.1)
       faraday-net_http (>= 2.0, < 3.5)
@@ -37,7 +37,6 @@ PLATFORMS
   ruby
 
 DEPENDENCIES
-  connection_pool (< 3)
   csv
   minitest (~> 5.0)
   rake
