@@ -492,6 +492,10 @@ Agents' written remarks, listing photos and virtual tours are creative work owne
 
 These measures cover how Claude uses reso_cli. Whether your MLS license permits AI tools at all, and how your AI account handles data retention and training, are separate questions to check.
 
+## License
+
+reso_cli is available as open source under the terms of the [MIT License](LICENSE).
+
 
 
 danwoolley@gmail.com :goat:
