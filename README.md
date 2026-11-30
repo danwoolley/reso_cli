@@ -4,13 +4,6 @@ Connect to as many MLS RESO Web API servers as you like, switch between them, an
 
 Everything runs on your own computer: listing data comes straight from your MLS to you, with no server in between. Your MLS credentials and the listings' copyrighted remarks, photos and virtual tours are never sent to Claude; it works only with the facts it needs, such as prices, dates and sizes, while full listing pages open in your own browser.
 
-> [!IMPORTANT]
-> **To be useful, this project requires:**
->
-> - Some technical expertise, including the use of git.
-> - Your own access URLs and credentials to a RESO Web API server.
-> - [Claude Code](https://claude.com/claude-code). It may work with other agents, but that hasn't been tested yet. If you use an alternative, leave a comment in the [Discussions](https://github.com/danwoolley/reso_cli/discussions).
-
 
 ## Examples
 
@@ -43,6 +36,13 @@ Once an MLS is connected, just ask Claude in plain English. Here are some things
 - "Here are my MLS API credentials: …" Paste the email from your MLS or data vendor, and Claude sets up the connection.
 - "List my MLSs." Shows each connection and when its token expires.
 - "Switch to MLS-B."
+
+> [!IMPORTANT]
+> **To be useful, this project requires:**
+>
+> - Some technical expertise, including the use of git.
+> - Your own access URLs and credentials to a RESO Web API server.
+> - [Claude Code](https://claude.com/claude-code). It may work with other agents, but that hasn't been tested yet. If you use an alternative, leave a comment in the [Discussions](https://github.com/danwoolley/reso_cli/discussions).
 
 
 ## Quick setup with Claude Code
