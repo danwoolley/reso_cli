@@ -28,8 +28,7 @@ require_relative "reso_cli/debug"
 
 module ResoCli
   # Retry requests the server rejects as busy/throttled, waiting between attempts
-  RETRYABLE_STATUSES = [429, 502, 503, 504].freeze
-  MAX_ATTEMPTS       = 4
+  MAX_RETRIES        = 3
   MAX_RETRY_WAIT     = 60
   # Safety limit for `search --all`, so a broad query can't pull millions of records by accident
   DEFAULT_MAX_RECORDS = 10_000
@@ -284,6 +283,7 @@ module ResoCli
         authentication: entry[:authentication],
         md_file: metadata_cache_path(entry),
         token_store: token_cache_path(entry),
+        retries: retry_options,
         use_replication_endpoint: entry.fetch(:use_replication_endpoint, false),
         logger: Logger.new(File::NULL)
       )
@@ -294,39 +294,18 @@ module ResoCli
 
     # -- Retries --
 
-    # Sleep function, swappable in tests
-    def sleeper
-      @sleeper ||= ->(seconds) { sleep(seconds) }
-    end
-    attr_writer :sleeper
-
-    # Run the block, retrying when the server says it's busy or throttling us
-    # (HTTP 429/502/503/504). Honors Retry-After; otherwise waits 1, 2, 4... seconds.
-    def with_retries(what = "request")
-      attempt = 1
-      begin
-        yield
-      rescue ResoTransport::RequestError => e
-        status = e.response.is_a?(Hash) ? e.response[:status] : nil
-        raise unless RETRYABLE_STATUSES.include?(status) && attempt < MAX_ATTEMPTS
-
-        wait = retry_wait(e.response, attempt)
-        warn "The MLS server is busy (HTTP #{status}); retrying #{what} in #{wait}s (attempt #{attempt + 1} of #{MAX_ATTEMPTS})..."
-        sleeper.call(wait)
-        attempt += 1
-        retry
-      end
-    end
-
-    def retry_wait(response, attempt)
-      headers = (response[:response_headers] || {}).to_h { |k, v| [k.to_s.downcase, v] }
-      value = headers["retry-after"].to_s.strip
-      seconds = if value.match?(/\A\d+\z/)
-                  value.to_i
-                elsif !value.empty?
-                  (Time.httpdate(value) - Time.now).ceil rescue nil
-                end
-      (seconds && seconds >= 0 ? seconds : 2**(attempt - 1)).clamp(0, MAX_RETRY_WAIT)
+    # When the server says it's busy or throttling us (HTTP 429/502/503/504), reso_transport
+    # sends the request again: up to MAX_RETRIES times, waiting as long as Retry-After asks or
+    # else 1, 2, 4... seconds. This says so on stderr, so a slow command explains itself.
+    def retry_options
+      {
+        max: MAX_RETRIES,
+        max_wait: MAX_RETRY_WAIT,
+        on_retry: lambda do |info|
+          warn "The MLS server is busy (HTTP #{info[:status]}); retrying in #{info[:wait]}s " \
+               "(attempt #{info[:attempt] + 1} of #{info[:max] + 1})..."
+        end
+      }
     end
 
     # -- Token expiry --
@@ -738,10 +717,10 @@ module ResoCli
     def live_count(resource, filters)
       saved = client.mls_filters
       client.mls_filters = filters
-      total = with_retries { resource.query.count }
+      total = resource.query.count
       return total if total.positive?
 
-      with_retries { resource.query.limit(1).results }.any? ? nil : 0
+      resource.query.limit(1).results.any? ? nil : 0
     rescue ResoTransport::RequestError => e
       raise FilterError, "The MLS rejected the filter: #{server_error_text(e)}\n" \
                          "Filters sent: #{filters.join(' and ')}\n" \
@@ -881,11 +860,7 @@ module ResoCli
       mls_client.authentication.reset
       mls_client.connection.options.open_timeout = 15
       mls_client.connection.options.timeout = 30
-      response = with_retries("the connection check") do
-        r = mls_client.connection.get("") { |req| req.headers["Accept"] = "application/json" }
-        raise ResoTransport::RequestError.new(nil, r, "service root") if RETRYABLE_STATUSES.include?(r.status)
-        r
-      end
+      response = mls_client.connection.get("") { |req| req.headers["Accept"] = "application/json" }
       return { ok: true, http_status: response.status } if response.success?
 
       error = case response.status
@@ -922,7 +897,7 @@ module ResoCli
       name = active_mls_name
       path = metadata_cache_path
       File.delete(path) if File.exist?(path)
-      resources = with_retries("the metadata download") { client.resources }
+      resources = client.resources
       puts JSON.pretty_generate(mls: name, endpoint: config[:endpoint], refreshed: true, resources: resources.keys)
     end
 
@@ -1213,7 +1188,7 @@ module ResoCli
         ids.each_slice(20) do |batch|
           query = build_query(resource, { eq: { "ListingId" => batch }, ne: {}, gt: {}, ge: {}, lt: {}, le: {},
                                           top: batch.size, expand: ["Media"] })
-          with_retries { query.results }.each { |r| found[r["ListingId"].to_s] = r }
+          query.results.each { |r| found[r["ListingId"].to_s] = r }
         end
       end
       found
@@ -1487,7 +1462,7 @@ module ResoCli
           warn "Looking up #{[wanted.size, lookup_limit].min} listing(s) missing from the other feed in #{name}..." if wanted.any?
           resource = resolve_resource("Property")
           wanted.first(lookup_limit).each do |id|
-            found[id] = with_retries { resource.query.eq(ListingId: id).limit(1).results.first }
+            found[id] = resource.query.eq(ListingId: id).limit(1).results.first
           end
         end
         found
@@ -1643,7 +1618,7 @@ module ResoCli
     # (the comps search itself asks only for the fields comps uses)
     def full_listing(resource, record)
       id = record["ListingId"].to_s
-      found = with_retries { resource.query.eq(ListingId: id).limit(1).results.first } unless id.empty?
+      found = resource.query.eq(ListingId: id).limit(1).results.first unless id.empty?
       found || record.dup
     rescue ResoTransport::RequestError
       record.dup
@@ -1655,7 +1630,7 @@ module ResoCli
       found = {}
       ids.each_slice(20) do |batch|
         filter = batch.map { |i| "ListingId eq '#{i.gsub("'", "''")}'" }.join(" or ")
-        records = with_retries { resource.query.set_query_params("$filter" => filter).expand("Media").limit(50).results }
+        records = resource.query.set_query_params("$filter" => filter).expand("Media").limit(50).results
         records.each { |r| found[r["ListingId"].to_s] = r }
       end
       found
@@ -1679,7 +1654,7 @@ module ResoCli
       %w[ListingId ListingKey].each do |field|
         next unless resource.property(field)
 
-        found = with_retries { resource.query.eq(field.to_sym => id).limit(1).expand("Media").results.first }
+        found = resource.query.eq(field.to_sym => id).limit(1).expand("Media").results.first
         next unless found
 
         found["Media"] ||= fetch_media(found) # some servers don't support $expand=Media
@@ -1693,7 +1668,7 @@ module ResoCli
       key = listing["ListingKey"]
       return [] unless media && key && media.property("ResourceRecordKey")
 
-      with_retries { media.query.eq(ResourceRecordKey: key).limit(200).results }
+      media.query.eq(ResourceRecordKey: key).limit(200).results
     rescue ResoTransport::RequestError
       []
     end
@@ -1771,7 +1746,7 @@ module ResoCli
     # Run a query and return its records. With all: true, follow @odata.nextLink pages
     # until there are no more or `max` records have been fetched.
     def fetch_results(query, all: false, max: DEFAULT_MAX_RECORDS)
-      records = with_retries { query.results }
+      records = query.results
       next_link = query.next_link
       hit_max = false
 
@@ -1783,7 +1758,7 @@ module ResoCli
           end
           warn "Fetched #{records.length} records so far..."
           link = next_link
-          parsed = with_retries("the next page") { query.handle_response(query.resource.get_next_link_results(link)) }
+          parsed = query.handle_response(query.resource.get_next_link_results(link))
           records.concat(query.resource.parse(Array(parsed["value"])))
           next_link = parsed["@odata.nextLink"]
         end
@@ -1865,7 +1840,7 @@ module ResoCli
         literal = pk_type.nil? || pk_type == "Edm.String" ? "'#{key.gsub("'", "''")}'" : key
         query = resource.query.set_query_params("$filter" => "#{pk} eq #{literal}").limit(1)
         query = query.select(*select_fields.split(",")) if select_fields
-        parsed = with_retries { query.handle_response(query.response) }["value"]&.first
+        parsed = query.handle_response(query.response)["value"]&.first
         abort "No #{resource_name} with #{pk} #{key} matches this MLS's standing filters (see 'reso_cli filter list')." unless parsed
         print_get_result(resource, parsed, output_file, include_protected)
         return
@@ -1874,11 +1849,7 @@ module ResoCli
       url = "#{resource.url}('#{key}')"
       url += "?$select=#{select_fields}" if select_fields
 
-      response = with_retries do
-        r = client.connection.get(url) { |req| req.headers["Accept"] = "application/json" }
-        raise ResoTransport::RequestError.new(nil, r, resource_name) if RETRYABLE_STATUSES.include?(r.status)
-        r
-      end
+      response = client.connection.get(url) { |req| req.headers["Accept"] = "application/json" }
 
       unless response.success?
         abort "Error: Received #{response.status} for #{resource_name}('#{key}')"
@@ -1911,7 +1882,7 @@ module ResoCli
       resource = resolve_resource(resource_name)
       query = build_query(resource, options)
 
-      total = with_retries { query.count }
+      total = query.count
       puts JSON.generate({ count: total })
     end
 

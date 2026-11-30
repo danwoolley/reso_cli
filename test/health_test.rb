@@ -1,4 +1,5 @@
 require "test_helper"
+require "socket"
 
 # Health checks (test --all), token expiry, metadata refresh, and retrying throttled requests.
 class HealthTest < Minitest::Test
@@ -67,80 +68,81 @@ class HealthTest < Minitest::Test
 
   # -- retries --
 
+  # reso_transport does the retrying (its own tests cover the waits); these check that reso_cli
+  # turns it on, says so on stderr, and reports a server that stays busy.
   class RetryTest < Minitest::Test
-    def setup
-      @waits = []
-      ResoCli.send(:sleeper=, ->(s) { @waits << s })
+    include CliHelper
+
+    # A tiny MLS server that answers the first `busy` data requests with `status`, then normally.
+    # Retry-After: 0 keeps the tests from waiting.
+    def start_server(busy:, status: 503)
+      @server = TCPServer.new("127.0.0.1", 0)
+      @requests = 0
+      metadata = File.read(File.join(FIXTURES, "metadata.xml"))
+      @thread = Thread.new do
+        loop do
+          client = @server.accept
+          line = client.gets.to_s
+          nil while (h = client.gets) && h != "\r\n"
+          path = line.split[1].to_s
+          code, type, body =
+            if path.include?("$metadata") then [200, "application/xml", metadata]
+            elsif (@requests += 1) <= busy then [status, "text/plain", "busy"]
+            else [200, "application/json", { "@odata.count" => 7, "value" => [{ "ListingKey" => "1" }] }.to_json]
+            end
+          client.write("HTTP/1.1 #{code} X\r\nContent-Type: #{type}\r\nContent-Length: #{body.bytesize}\r\nRetry-After: 0\r\nConnection: close\r\n\r\n#{body}")
+          client.close
+        rescue IOError, Errno::EBADF
+          break
+        end
+      end
+      "http://127.0.0.1:#{@server.addr[1]}/odata"
     end
 
     def teardown
-      ResoCli.send(:sleeper=, nil)
+      @server&.close
+      @thread&.kill
+      super
     end
 
-    def error(status, headers = {})
-      ResoTransport::RequestError.new(nil, { status: status, response_headers: headers }, "Property")
+    def test_a_busy_server_is_retried_and_says_so
+      add_bearer("A", endpoint: start_server(busy: 2, status: 429))
+      result = cli("count", "Property")
+      assert result.success?, result.stderr
+      assert_equal 7, result.json["count"]
+      assert_equal 3, @requests
+      assert_includes result.stderr, "The MLS server is busy (HTTP 429); retrying in 0s (attempt 2 of 4)..."
+      assert_includes result.stderr, "(attempt 3 of 4)..."
     end
 
-    def retrying(&block)
-      result = nil
-      _out, @stderr = capture_io { result = ResoCli.send(:with_retries, &block) }
-      result
+    def test_every_kind_of_request_is_retried
+      add_bearer("A", endpoint: start_server(busy: 1))
+      assert cli("search", "Property", "--top", "1").success?
+      @requests = 0
+      got = cli("get", "Property", "1")
+      assert got.success?, got.stderr
+      assert_includes got.stderr, "retrying", "a lookup by key"
+      @requests = 0
+      tested = cli("test")
+      assert tested.success?, tested.stderr
+      assert_includes tested.stderr, "retrying", "the connection check"
     end
 
-    def test_retries_throttled_requests_with_backoff
-      calls = 0
-      result = retrying do
-        calls += 1
-        raise error(429) if calls < 3
-        :ok
-      end
-      assert_equal :ok, result
-      assert_equal [1, 2], @waits
-      assert_match(/busy \(HTTP 429\)/, @stderr)
+    def test_gives_up_after_four_attempts
+      add_bearer("A", endpoint: start_server(busy: 99))
+      result = cli("count", "Property")
+      refute result.success?
+      assert_equal 4, @requests
+      assert_includes result.stderr, "Received 503 for Property"
+      assert_equal 3, result.stderr.scan("retrying").size
     end
 
-    def test_honors_retry_after
-      calls = 0
-      retrying do
-        calls += 1
-        raise error(503, "Retry-After" => "7") if calls == 1
-        :ok
-      end
-      assert_equal [7], @waits
-    end
-
-    def test_caps_long_waits
-      calls = 0
-      retrying do
-        calls += 1
-        raise error(429, "retry-after" => "3600") if calls == 1
-        :ok
-      end
-      assert_equal [60], @waits
-    end
-
-    def test_gives_up_after_max_attempts
-      calls = 0
-      assert_raises(ResoTransport::RequestError) do
-        retrying do
-          calls += 1
-          raise error(429)
-        end
-      end
-      assert_equal 4, calls
-      assert_equal [1, 2, 4], @waits
-    end
-
-    def test_does_not_retry_other_errors
-      calls = 0
-      assert_raises(ResoTransport::RequestError) do
-        retrying do
-          calls += 1
-          raise error(400)
-        end
-      end
-      assert_equal 1, calls
-      assert_empty @waits
+    def test_other_errors_are_not_retried
+      add_bearer("A", endpoint: start_server(busy: 99, status: 400))
+      result = cli("count", "Property")
+      refute result.success?
+      assert_equal 1, @requests
+      refute_includes result.stderr, "retrying"
     end
   end
 end
