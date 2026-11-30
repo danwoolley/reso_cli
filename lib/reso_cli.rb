@@ -12,6 +12,7 @@ require "csv"
 require "time"
 require_relative "reso_cli/environment"
 require_relative "reso_cli/doctor"
+require_relative "reso_cli/feedback"
 require_relative "reso_cli/postman"
 require_relative "reso_cli/slideshow"
 require_relative "reso_cli/detail_page"
@@ -140,6 +141,7 @@ module ResoCli
       when "settings"  then cmd_settings(args)
       when "debug"     then cmd_debug(args)
       when "doctor"    then exit Doctor.run(args)
+      when "feedback"  then cmd_feedback(args)
       when "update"    then abort "Run updates through the wrapper: ./reso_cli update"
       when "help", nil, "-h", "--help" then cmd_help
       else
@@ -1237,6 +1239,66 @@ module ResoCli
       end
     end
 
+    # -- Feedback (star the repo, or comment on the "MLSs where this is working" discussion) --
+
+    # reso_cli feedback [status]      whether to offer it, and how it would be sent
+    # reso_cli feedback star          star the repo (with gh), or open the page to click Star
+    # reso_cli feedback comment TEXT  post TEXT on the discussion (with gh), or copy it and open the page
+    # reso_cli feedback off           don't offer it again (also: done)
+    # reso_cli feedback on            offer it again after the next successful setup
+    def cmd_feedback(args)
+      case (action = args.shift)
+      when nil, "status"
+        puts JSON.pretty_generate(
+          offer: settings["feedback"] != "off",
+          github_cli: Feedback.github_cli_status,
+          repo_url: Feedback::REPO_URL,
+          discussion_url: Feedback::DISCUSSION_URL
+        )
+      when "off", "done", "on"
+        save_settings(settings.merge("feedback" => action == "on" ? "on" : "off"))
+        puts JSON.pretty_generate(offer: action == "on")
+      when "star"
+        puts JSON.pretty_generate(feedback_star)
+      when "comment"
+        text = args.join(" ").strip
+        abort "Usage: reso_cli feedback comment TEXT" if text.empty?
+        abort "That comment is too long (#{text.length} characters; the limit is #{Feedback::MAX_COMMENT})." if text.length > Feedback::MAX_COMMENT
+        puts JSON.pretty_generate(feedback_comment(text))
+      else
+        abort "Usage: reso_cli feedback [status|star|comment TEXT|off|on]"
+      end
+    end
+
+    def feedback_star
+      if Feedback.github_cli_status == "signed_in"
+        ok, error = Feedback.star_with_gh
+        return { starred: true, url: Feedback::REPO_URL } if ok
+      end
+      result = { starred: false, url: Feedback::REPO_URL, opened: feedback_open(Feedback::REPO_URL),
+                 next: "Click ★ Star at the top right of the page (you may need to sign in to GitHub first)." }
+      result[:github_cli_error] = error if error
+      result
+    end
+
+    def feedback_comment(text)
+      if Feedback.github_cli_status == "signed_in"
+        url, error = Feedback.comment_with_gh(text)
+        return { posted: true, url: url } if url
+      end
+      copied = Feedback.copy_to_clipboard(text)
+      result = { posted: false, url: Feedback::DISCUSSION_URL, copied_to_clipboard: copied,
+                 opened: feedback_open(Feedback::DISCUSSION_URL),
+                 next: copied ? "Paste the comment into the box at the bottom of the page and click Comment (sign in to GitHub first if needed)." :
+                                "Copy the comment, paste it into the box at the bottom of the page and click Comment (sign in to GitHub first if needed)." }
+      result[:github_cli_error] = error if error
+      result
+    end
+
+    def feedback_open(url)
+      ENV["RESO_CLI_NO_OPEN"].to_s.empty? ? open_in_browser(url) : false
+    end
+
     # -- Debug mode --
 
     # On when `reso_cli debug on` was run; RESO_CLI_DEBUG=1 or 0 overrides it for one command
@@ -1872,6 +1934,9 @@ module ResoCli
           setup                         Install reso_cli's Ruby gems (first-time setup)
           doctor [--offline]            Check that everything reso_cli needs is in place, with how to fix
                                         what isn't (--offline: skip testing each MLS connection)
+          feedback [status|star|comment TEXT|off|on]
+                                        Star reso_cli on GitHub, or add a comment to the discussion of MLSs
+                                        where it works (through your GitHub account; nothing is sent otherwise)
           update                        Download the latest version (git pull), install any new gems, and
                                         run doctor; stops without changing anything if files were edited
           help                          Show this help
