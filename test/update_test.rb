@@ -1,4 +1,6 @@
 require "test_helper"
+require "pty"
+require "timeout"
 
 # `./reso_cli update`: pull the latest version, install new gems, run doctor.
 # Each test makes an "upstream" clone of this repo and a "user" clone of that, entirely offline.
@@ -73,6 +75,31 @@ class UpdateTest < Minitest::Test
     assert_includes result.stdout, "The README changed. To see how: git diff #{before} #{head(@user)} -- README.md"
     assert_match(/^reso_cli doctor$/, result.stdout)
     assert_match(/✓ Ruby gems: installed/, result.stdout)
+  end
+
+  # In a terminal, git would show the list of changes in its pager and wait for a keypress.
+  # The pager here only leaves a mark, so the test shows whether git started it.
+  def test_never_opens_a_pager_in_a_terminal
+    File.write(File.join(@upstream, "NEW_FEATURE.md"), "new\n")
+    commit_all(@upstream, "Add a new feature")
+
+    output = +""
+    status = nil
+    pager = "echo PAGER-RAN; cat >/dev/null"
+    PTY.spawn(env.merge("GIT_PAGER" => pager, "PAGER" => pager), File.join(@user, "reso_cli"), "update",
+              chdir: @tmpdir) do |reader, _writer, pid|
+      Timeout.timeout(120) do
+        loop { output << reader.readpartial(4096) }
+      rescue EOFError, Errno::EIO
+        nil # the terminal closes when update ends
+      end
+      _, status = Process.wait2(pid)
+    end
+
+    assert status.success?, output
+    refute_includes output, "PAGER-RAN"
+    assert_includes output, "  - Add a new feature"
+    assert_includes output, "reso_cli doctor"
   end
 
   def test_says_when_already_up_to_date
