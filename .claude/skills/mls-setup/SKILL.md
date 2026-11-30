@@ -1,7 +1,7 @@
 ---
 name: mls-setup
 description: Add a new MLS RESO Web API connection (name, endpoint, credentials) to reso_cli, from connection details the user pastes (or a Postman collection), and handle first-time setup. Use when the user wants to add, connect or set up an MLS ("add another MLS", "connect to Bright MLS", "here are my MLS API credentials"), or replace an existing MLS's credentials, e.g. an expired token.
-allowed-tools: Bash(./reso_cli help), Bash(./reso_cli setup), Bash(./reso_cli doctor), Bash(./reso_cli doctor *), Bash(./reso_cli mls), Bash(./reso_cli add *), Bash(./reso_cli postman *), Bash(./reso_cli test), Bash(./reso_cli use *), Bash(./reso_cli remove *), Bash(./reso_cli filter *)
+allowed-tools: Bash(./reso_cli help), Bash(./reso_cli setup), Bash(./reso_cli doctor), Bash(./reso_cli doctor *), Bash(./reso_cli mls), Bash(./reso_cli add *), Bash(./reso_cli postman *), Bash(./reso_cli test), Bash(./reso_cli use *), Bash(./reso_cli remove *), Bash(./reso_cli filter *), Bash(./reso_cli feedback), Bash(./reso_cli feedback *)
 ---
 
 # MLS Setup Skill
@@ -91,7 +91,7 @@ Run `./reso_cli test`. It makes a real, authenticated request to the new (now ac
 
 Some feeds carry more than the user wants, most often a **nationwide or multi-MLS feed** (e.g. CDL, or a Bridge or Trestle dataset covering several MLSs). reso_cli can add **standing filters** that go into every query to this MLS, e.g. `OriginatingSystemName eq 'CRMLS'` to see only one MLS's listings.
 
-Ask once: "Should every search on <NAME> be limited in some way, for example to listings from just one MLS? (Most people say no.)" If they say no, finish: mention that they can now ask questions like "show me active listings in <city>", and switch MLSs any time with `/mls-use`.
+Ask once: "Should every search on <NAME> be limited in some way, for example to listings from just one MLS? (Most people say no.)" If they say no, mention that they can now ask questions like "show me active listings in <city>", and switch MLSs any time with `/mls-use`. Then go to Step 6.
 
 If yes, turn their answer into an OData expression (don't ask them to write it), and if you're unsure of the exact value run `./reso_cli filter values <FIELD>` to see the values in use. Then:
 
@@ -102,3 +102,36 @@ If yes, turn their answer into an OData expression (don't ask them to write it),
 It checks the filter against the metadata and the live feed before saving it, and reports the listing counts with and without it. Follow **Standing filters** in the `/mls-use` skill for explaining the result or a failure. The same command adds filters to an MLS later; `add` also takes `--filter "<EXPR>"` (repeatable), but adding them after the connection test gives clearer errors.
 
 When **replacing** an MLS's credentials (`--replace`), its standing filters are kept, so don't add them again.
+
+## Step 6: Offer to let the author know (once)
+
+reso_cli runs only on the user's computer, so its author can't tell who uses it. After the first MLS that works, offer once to star the repo on GitHub or add the MLS to a public list. Skip this step if the connection test didn't pass.
+
+Run `./reso_cli feedback status`. If `offer` is false, skip this step. It's false once the user has been asked, whatever they answered.
+
+Otherwise, ask with AskUserQuestion (header "Feedback"): "reso_cli is working! It's free and runs only on your computer, so its author can't see who uses it. Would you like to let them know?" Options:
+
+- **Star it on GitHub**: a quick thumbs-up.
+- **Add my MLS to the list**: a short public comment on the "MLSs where this is working" discussion.
+- **Both**
+- **No thanks**
+
+Whatever they pick, finish by running `./reso_cli feedback done`, so they're never asked again. Don't ask a second time, and don't push.
+
+**Star:** run `./reso_cli feedback star`.
+- `"starred": true`: thank them.
+- Otherwise the repo page was opened in their browser. Tell them what `next` says: click ★ Star, signing in to GitHub first if needed. If `opened` is false, give them the `url` to open.
+
+**Comment:**
+1. Draft a short comment and let them change it. Ask, in one question, what they'd like to include. Everything is optional:
+   - Which MLS. Suggest its real name, and the data vendor if you know it from setup (e.g. "CRMLS, via Trestle"), not necessarily the name they gave it in reso_cli.
+   - Their name or initials.
+   - Their area or company.
+
+   Never include the endpoint URL, credentials, or anything else from the setup beyond what they agree to. A draft looks like: `✅ Working with **CRMLS** (via Trestle). Jane D., Orange County`.
+2. Show the exact text and say plainly that it will be **public**, under their GitHub account. Post it only after they say yes.
+3. Run `./reso_cli feedback comment "<TEXT>"`, passing the text as one argument.
+   - `"posted": true`: thank them and give them the `url`.
+   - Otherwise the comment was copied to their clipboard (`copied_to_clipboard`) and the discussion page was opened. Tell them what `next` says. If `copied_to_clipboard` is false, show the text so they can copy it. If `opened` is false, give them the `url`.
+
+If they ask later ("star reso_cli", "how do I give feedback?"), run the same commands. The user can turn the offer back on with `./reso_cli feedback on`.

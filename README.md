@@ -140,6 +140,14 @@ From the shell:
 
 This runs `git pull`, lists the changes, installs any new Ruby gems, and runs `./reso_cli doctor --offline`. If you've edited any of reso_cli's files, it stops without changing anything and tells you which ones. Your MLS connections are stored outside the repo, so updating never touches them.
 
+### Letting the author know it works
+
+reso_cli runs only on your computer, so its author can't see who uses it. After your first MLS connects, Claude offers, once, to **star reso_cli on GitHub** or to **add your MLS** to [the list of MLSs where it works](https://github.com/danwoolley/reso_cli/discussions/29). Both are optional, and "No thanks" means you're not asked again.
+
+Both go through your own GitHub account, and nothing is sent unless you choose it. If the [GitHub CLI](https://cli.github.com) (`gh`) is installed and signed in, Claude stars or posts for you. Otherwise it opens the page in your browser and, for a comment, copies the text so you can paste it. A comment is public, and Claude shows you the exact text before posting. It never includes your endpoint or credentials.
+
+From the shell: `./reso_cli feedback star`, `./reso_cli feedback comment "Working with CRMLS"`, or `./reso_cli feedback off` to stop the offer.
+
 ### Where your credentials are stored
 
 MLS connections are saved in **`~/.config/reso_cli/mls.yml`**. That's in your home folder, outside this repo, so they can't be committed to git by accident, and they stay put if you delete or re-clone the repo. The file can only be read by your user account. To keep it somewhere else, set `RESO_CLI_CONFIG=/path/to/mls.yml`.
@@ -225,6 +233,7 @@ The cache never holds credentials, and `reso_cli resources` and `fields` can be 
   - `reso_cli debug [on|off]` -- show or switch debug mode, which prints a Markdown report on stderr after each command with every request's URL, status, round trip, records returned and size (`RESO_CLI_DEBUG=1` or `0` overrides it for one command)
   - `reso_cli postman FILE` -- show the auth setups in a Postman collection (secrets are never printed)
   - `reso_cli setup` -- install reso_cli's Ruby gems (first-time setup)
+  - `reso_cli feedback [status|star|comment TEXT|off|on]` -- star reso_cli on GitHub, or comment on the discussion of MLSs where it works, through your GitHub account (`gh` if it's signed in, otherwise your browser)
   - `reso_cli update` -- update to the latest version: `git pull`, list the changes, install any new gems, then run `doctor --offline` (stops without changing anything if reso_cli's files were edited)
   - `reso_cli doctor` -- check Ruby, gems, MLS config, cache folder and Chrome, and test each MLS connection, with how to fix anything missing (`--offline` skips the connection tests)
 
@@ -261,6 +270,7 @@ The tests run offline in a few seconds. They use a throwaway config file and fak
 - saving results to JSON and CSV, and fetching every page with `--all`
 - health checks, token expiry, metadata refresh, and retrying throttled requests
 - `doctor`: each setup check and the advice it gives, without printing credentials
+- `feedback`: starring and commenting through a fake `gh`, the browser fallback, and turning the offer off
 - `update`: pulling new changes, listing them, noting README changes, and stopping when files were edited
 - photo slideshow pages: photo order, skipping videos and documents, and escaping listing text
 - listing details pages: field grouping, labels, value formatting, hidden addresses, and escaping
