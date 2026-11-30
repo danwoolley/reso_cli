@@ -37,6 +37,13 @@ Once an MLS is connected, just ask Claude in plain English. Here are some things
 - "List my MLSs." Shows each connection and when its token expires.
 - "Switch to MLS-B."
 
+> [!IMPORTANT]
+> **To be useful, this project requires:**
+>
+> - Some technical expertise, including the use of git.
+> - Your own access URLs and credentials to a RESO Web API server.
+> - [Claude Code](https://claude.com/claude-code). It may work with other agents, but that hasn't been tested yet. If you use an alternative, leave a comment in the [Discussions](https://github.com/danwoolley/reso_cli/discussions).
+
 
 ## Quick setup with Claude Code
 
@@ -491,6 +498,10 @@ Agents' written remarks, listing photos and virtual tours are creative work owne
 - **Reports go to Google Drive without passing through Claude.** `copy-report` copies the PDF into your Drive for desktop folder on this computer, and Drive uploads it.
 
 These measures cover how Claude uses reso_cli. Whether your MLS license permits AI tools at all, and how your AI account handles data retention and training, are separate questions to check.
+
+## License
+
+reso_cli is available as open source under the terms of the [MIT License](LICENSE).
 
 
 
