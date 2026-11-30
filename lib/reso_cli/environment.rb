@@ -2,6 +2,12 @@
 # Uses only Ruby's standard library, so `reso_cli doctor` can load it before reso_cli's gems
 # are installed.
 
+# reso_cli's files, MLS data and output are UTF-8. Ruby otherwise takes the encoding for
+# files it reads and output it captures from the shell's locale, which is plain ASCII under
+# LANG=C / POSIX (common in containers, cron and CI), and then fails on the first non-ASCII
+# character (✓, an accented name, a curly quote in a listing's remarks).
+Encoding.default_external = Encoding::UTF_8
+
 module ResoCli
   APP_ROOT  = File.expand_path("../..", __dir__)
   # Where MLS configs lived before they moved out of the repo; migrated automatically
