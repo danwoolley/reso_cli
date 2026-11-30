@@ -1,6 +1,6 @@
 GIT
   remote: https://github.com/danwoolley/reso_transport
-  revision: 77f15f36b57b5aa95995584243bd1a61f0a3af92
+  revision: 918e8f841dd67c56fdccf791feea4e0d21fab619
   specs:
     reso_transport (2.4.1)
       faraday (~> 2)
